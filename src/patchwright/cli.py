@@ -131,7 +131,13 @@ def main(argv: list[str] | None = None, model=None) -> int:
                 protected.add(os.path.relpath(log_full, root).replace(os.sep, "/"))
         ws = Workspace(root, check, preexisting_dirty=preexisting, protected=protected)
         agent = Agent(ws, model, max_steps=args.max_steps, max_repairs=args.max_repairs, log=log)
-        report = agent.run(args.task)
+        from .model import ModelUnavailableError
+
+        try:
+            report = agent.run(args.task)
+        except ModelUnavailableError as e:
+            log(f"patchwright: {e}")
+            return 2
         log("")
         log(render(report))
     finally:

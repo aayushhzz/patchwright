@@ -26,14 +26,29 @@ OLLAMA_HOST = "http://127.0.0.1:11434"
 OLLAMA_DEFAULT_MODEL = "qwen2.5-coder"
 
 
+class ModelUnavailableError(RuntimeError):
+    """The local Ollama server is unreachable, returned an HTTP error, or sent a non-JSON reply."""
+
+
 def _post_json(url: str, payload: dict) -> dict:
     """POST JSON to a local Ollama server (standard library only)."""
     import json
+    import urllib.error
     import urllib.request
 
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=600) as resp:  # local server only; host is fixed to 127.0.0.1
-        return json.loads(resp.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=600) as resp:  # local server only; host is fixed to 127.0.0.1
+            body = resp.read().decode()
+    except urllib.error.HTTPError as e:  # e.g. 404 when the model is not pulled
+        detail = e.read().decode(errors="replace")[:200]
+        raise ModelUnavailableError(f"Ollama returned HTTP {e.code}: {detail}") from None
+    except OSError as e:  # URLError (connection refused), timeouts
+        raise ModelUnavailableError(f"Ollama is not reachable at {url}: {getattr(e, 'reason', e)}") from None
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise ModelUnavailableError("Ollama sent a reply that is not JSON") from None
 
 
 class OllamaModel:

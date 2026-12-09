@@ -1,6 +1,6 @@
 # SPEC-020: OPT-1 local Ollama adapter fallback handles errors cleanly
 
-status: open
+status: done
 source: docs/spec/mini-coding-agent.md Assumption 9
 test: tests/test_ollama.py::OllamaTests.test_unreachable_ollama_fails_cleanly_with_exit_2
 run: PYTHONPATH=src:tests python3 -m unittest test_ollama.OllamaTests.test_unreachable_ollama_fails_cleanly_with_exit_2
