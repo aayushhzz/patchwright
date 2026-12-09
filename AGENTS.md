@@ -27,7 +27,7 @@
 ### Stop rules
 - Do not edit `harness/walls.json`. Propose changes in `harness/PROPOSALS.md`.
 - Do not edit a gate to pass it.
-- Stop at the retry cap (2 per unit) or budget (30 minutes or 100000 tokens), or on the same error twice. Write state to `harness/PROGRESS.md`, notify project owner (aayush), and stop (runner hooks emit `escalate`).
+- Stop at the retry cap (2 per unit) or budget (30 minutes or 100000 tokens), or on the same error twice. Write state to `harness/PROGRESS.md`, notify project owner, and stop (runner hooks emit `escalate`).
 - Irreversible actions require human approval: deploy, delete, migrate, send, publish, force-push.
 - Commit after each completed unit. Message: `unit <id>: <summary>`.
 - Record every decision, dead end, and blocker in `harness/PROGRESS.md`.

@@ -40,4 +40,4 @@ tools:
 retry_cap: 2
 budget_minutes: 30
 budget_tokens: 100000
-escalation: project owner (aayush)
+escalation: project owner
