@@ -59,9 +59,11 @@ def dirty_paths(root: str) -> set[str]:
         if len(entry) < 4:
             continue
         status, path = entry[:2], entry[3:]
-        if "R" in status or "C" in status:  # renames/copies carry the source path as the next entry
-            i += 1
         paths.add(path)
+        if "R" in status or "C" in status:  # renames/copies carry the source path as the next entry
+            if i < len(entries):
+                paths.add(entries[i])  # the old name is dirty too: a file renamed away must not be recreated
+            i += 1
     return paths
 
 
@@ -135,7 +137,8 @@ class Workspace:
             raise ToolError("the .git directory is not writable")
         if rel in self.protected:
             raise ToolError(f"{rel} is the execution log; the agent may not edit it")
-        if rel in self.preexisting_dirty:
+        # casefold: on case-insensitive filesystems "NOTES.txt" and "notes.txt" are the same file
+        if rel.casefold() in {p.casefold() for p in self.preexisting_dirty}:
             raise ToolError(f"{rel} had uncommitted changes before this run; refusing to overwrite them")
         return rel
 
