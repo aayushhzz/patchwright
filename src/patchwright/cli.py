@@ -8,7 +8,7 @@ import shlex
 import sys
 
 from .agent import Agent, RunReport
-from .workspace import Workspace, dirty_paths
+from .workspace import Workspace, dirty_paths, redact
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 
@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None, model=None) -> int:
     log_file = open(args.log, "w", encoding="utf-8") if args.log else None
 
     def log(msg: str) -> None:
+        msg = redact(msg)
         print(msg)
         if log_file:
             log_file.write(msg + "\n")
