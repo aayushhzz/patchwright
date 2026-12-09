@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from helpers import make_repo, git
-from patchwright.workspace import ToolError, Workspace, dirty_paths
+from patchwright.workspace import MAX_READ_CHARS, ToolError, Workspace, dirty_paths
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -52,6 +52,28 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(res.exit_code, 3)
         self.assertIn("boom", res.output)
         self.assertFalse(res.passed)
+
+    def test_inspect_lists_searches_and_reads_repo(self):
+        def write(rel, text):
+            full = os.path.join(self.root, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as f:
+                f.write(text)
+        write("README.md", "# Demo\nRun the tests with pytest\n")
+        write("AGENTS.md", "Keep edits small\n")
+        write("tests/test_app.py", "def test_app():\n    pass\n")
+        write("node_modules/pkg/index.js", "module.exports = 1\n")
+        write("big.txt", "x" * (MAX_READ_CHARS + 100))
+        listing = self.ws.list_files()
+        self.assertIn("README.md", listing)
+        self.assertIn("tests/test_app.py", listing)
+        self.assertNotIn("node_modules", listing)
+        self.assertIn("README.md", self.ws.search("pytest"))
+        self.assertIn("Run the tests with pytest", self.ws.read_file("README.md"))
+        self.assertIn("Keep edits small", self.ws.read_file("AGENTS.md"))
+        big = self.ws.read_file("big.txt")
+        self.assertTrue(big.endswith("... truncated"))
+        self.assertLess(len(big), MAX_READ_CHARS + 50)
 
 
 if __name__ == "__main__":
