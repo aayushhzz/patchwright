@@ -13,22 +13,33 @@ from .workspace import Workspace, dirty_paths
 DEFAULT_MODEL = "claude-sonnet-5-5"
 
 
+def _read_config(path: str) -> str:
+    """Config text, or '' when the file is missing or not UTF-8 (malformed configs must not crash detection)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def detect_check(root: str) -> list[str] | None:
     """Pick a check command from repo files. Returns None when nothing is recognised."""
-    if os.path.isfile(os.path.join(root, "package.json")):
-        try:
-            with open(os.path.join(root, "package.json"), encoding="utf-8") as f:
-                if "test" in (json.load(f).get("scripts") or {}):
-                    return ["npm", "test", "--silent"]
-        except (OSError, ValueError):
-            pass
-    pyproject = os.path.join(root, "pyproject.toml")
-    pytest_configured = os.path.isfile(os.path.join(root, "pytest.ini")) or (
-        os.path.isfile(pyproject) and "[tool.pytest" in open(pyproject, encoding="utf-8").read())
+    try:
+        scripts = json.loads(_read_config(os.path.join(root, "package.json"))).get("scripts") or {}
+        if "test" in scripts:
+            return ["npm", "test", "--silent"]
+    except (ValueError, AttributeError):
+        pass
+    pytest_configured = (
+        os.path.isfile(os.path.join(root, "pytest.ini"))
+        or "[tool.pytest" in _read_config(os.path.join(root, "pyproject.toml"))
+        or "[tool:pytest]" in _read_config(os.path.join(root, "setup.cfg"))
+        or "[pytest]" in _read_config(os.path.join(root, "tox.ini"))
+    )
     if pytest_configured:
         return ["python3", "-m", "pytest", "-q"]
     if os.path.isdir(os.path.join(root, "tests")):
-        return ["python3", "-m", "unittest", "discover", "-s", "tests", "-q"]
+        return [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"]
     return None
 
 

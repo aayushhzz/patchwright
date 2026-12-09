@@ -1,6 +1,6 @@
 # SPEC-006: R2 auto-detect npm unittest and pytest with check override
 
-status: open
+status: done
 source: Assignment 3.A: identify language and test command; allow explicit override
 test: tests/test_requirements.py::RequirementTests.test_detect_check_all_backends_and_override
 run: PYTHONPATH=src:tests python3 -m unittest test_requirements.RequirementTests.test_detect_check_all_backends_and_override

@@ -3,3 +3,4 @@
 {"exit": 0, "file": "SPEC-003-check-output-secrets-are-redacted.md", "sha": "0688591a5b97e6641f453fce6c0b776f07573c55985f624320025a7f9f3a94f1", "ts": "2026-12-09T02:50:04Z"}
 {"exit": 0, "file": "SPEC-004-detect-pytest-from-project-configuration.md", "sha": "b581ccbb0184bdeebfebc809dd39df3b8a4cfd6cb33fa4e16a4e1c31a745df8d", "ts": "2026-12-09T02:50:04Z"}
 {"exit": 0, "file": "SPEC-005-r1-inspect-repository-files-without-hard-coded-paths.md", "sha": "5e9e0c3a8e445488116548db93c3597cc9db2262b0d6a069cbf47e25c5c89736", "ts": "2026-12-09T04:07:21Z"}
+{"exit": 0, "file": "SPEC-006-r2-auto-detect-npm-unittest-and-pytest-with-check-override.md", "sha": "750a3c478d3f5fec55b0492b08fca857dd0054ad34064dd926ca3fb9f6cd3f8c", "ts": "2026-12-09T04:08:34Z"}
