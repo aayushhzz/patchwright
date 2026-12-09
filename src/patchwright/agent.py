@@ -72,6 +72,30 @@ def _plan_threads(raw):
     return out
 
 
+MAX_CONTEXT_CHARS = 40_000
+
+
+def _compact_messages(messages: list[dict], max_chars: int = MAX_CONTEXT_CHARS) -> list[dict]:
+    """Keep the initial prompt and recent turns intact; trim older tool results when history gets large."""
+    if len(json.dumps(messages, ensure_ascii=False, default=str)) <= max_chars or len(messages) <= 5:
+        return messages
+    cutoff = len(messages) - 4  # preserve last 2 assistant/user pairs verbatim
+    out = []
+    for idx, msg in enumerate(messages):
+        if idx == 0 or idx >= cutoff or not isinstance(msg.get("content"), list):
+            out.append(msg)
+            continue
+        trimmed = []
+        for block in msg["content"]:
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                text = str(block.get("content") or "")
+                if len(text) > 400:
+                    block = {**block, "content": text[:400] + "\n... (older tool result compacted)"}
+            trimmed.append(block)
+        out.append({**msg, "content": trimmed})
+    return out
+
+
 def _short(value, limit: int = 200) -> str:
     text = json.dumps(value, ensure_ascii=False, default=str)
     return text if len(text) <= limit else text[:limit] + "..."
@@ -274,7 +298,7 @@ class Agent:
                 self.log("[pause] paused by user at checkpoint")
                 break
             active_model = self.model if self.plan_submitted else self.planner_model
-            blocks = active_model.respond(SYSTEM_PROMPT, self.messages, TOOLS)
+            blocks = active_model.respond(SYSTEM_PROMPT, _compact_messages(self.messages), TOOLS)
             self.messages.append({"role": "assistant", "content": blocks})
             for block in blocks:
                 if block.get("type") == "text" and block.get("text", "").strip():

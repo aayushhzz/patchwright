@@ -88,6 +88,7 @@ class ModelSelectionTests(unittest.TestCase):
         fake = FakeOllama({"content": "ok"})
         OllamaModel("qwen3:8b", post=fake, think=True).respond("sys", [{"role": "user", "content": "hi"}], TOOLS)
         self.assertIs(fake.request[1]["think"], True)
+        self.assertEqual(fake.request[1]["options"]["num_ctx"], 32768)
         OllamaModel("qwen2.5-coder", post=fake, think=False).respond("sys", [{"role": "user", "content": "hi"}], TOOLS)
         self.assertIs(fake.request[1]["think"], False)
 

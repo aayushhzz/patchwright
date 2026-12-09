@@ -25,6 +25,7 @@ class AnthropicModel:
 OLLAMA_HOST = "http://127.0.0.1:11434"
 OLLAMA_DEFAULT_MODEL = "qwen2.5-coder"
 OLLAMA_PLANNER_MODEL = "qwen3:8b"
+OLLAMA_DEFAULT_CTX = 32768
 
 
 class ModelUnavailableError(RuntimeError):
@@ -55,17 +56,22 @@ def _post_json(url: str, payload: dict) -> dict:
 class OllamaModel:
     """Local model via Ollama's /api/chat. Converts to and from the Anthropic-style blocks the loop uses."""
 
-    def __init__(self, model: str, host: str = OLLAMA_HOST, post=_post_json, *, think: bool | None = None):
+    def __init__(self, model: str, host: str = OLLAMA_HOST, post=_post_json, *,
+                 think: bool | None = None, num_ctx: int | None = None):
+        import os
+
         self.model = model
         self.url = host.rstrip("/") + "/api/chat"
         self.post = post
         self.think = think
+        self.num_ctx = num_ctx if num_ctx is not None else int(os.environ.get("PATCHWRIGHT_OLLAMA_CTX", str(OLLAMA_DEFAULT_CTX)))
         self.calls = 0
 
     def respond(self, system: str, messages: list, tools: list) -> list[dict]:
         payload = {
             "model": self.model,
             "stream": False,
+            "options": {"num_ctx": self.num_ctx},
             "messages": [{"role": "system", "content": system}] + self._convert(messages),
             "tools": [{"type": "function", "function": {
                 "name": t["name"], "description": t.get("description", ""), "parameters": t["input_schema"]}}

@@ -12,7 +12,11 @@ MAX_LIST = 300
 MAX_SEARCH_HITS = 60
 MAX_CHECK_OUTPUT = 4_000
 CHECK_TIMEOUT_S = 120
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache"}
+SKIP_DIRS = {
+    ".git", ".claude", "node_modules", "__pycache__", ".venv", "venv",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", "dist", "build", ".tox",
+}
+SKIP_FILES = {".DS_Store"}
 
 
 SECRET_PATTERNS = [
@@ -128,6 +132,8 @@ class Workspace:
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and self._inside(os.path.join(dirpath, d)))
             for name in sorted(filenames):
+                if name in SKIP_FILES:
+                    continue
                 full = os.path.join(dirpath, name)
                 if not self._inside(full):
                     continue  # a symlink escaping the repo is never read
