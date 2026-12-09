@@ -23,6 +23,18 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.ws.resolve("link/x.txt")
 
+    def test_timed_out_check_keeps_partial_output(self):
+        # SPEC-015 (R12): a timed-out check reports exit 124 and keeps the output it printed before the timeout.
+        from unittest import mock
+        import patchwright.workspace as workspace
+        ws = Workspace(self.root, [sys.executable, "-c",
+                                   "import time, sys; print('partial line', flush=True); time.sleep(30)"])
+        with mock.patch.object(workspace, "CHECK_TIMEOUT_S", 1):
+            res = ws.run_check()
+        self.assertEqual(res.exit_code, 124)
+        self.assertIn("partial line", res.output)
+        self.assertIn("timed out after 1s", res.output)
+
     def test_edit_requires_unique_match(self):
         with open(os.path.join(self.root, "dup.txt"), "w") as f:
             f.write("a a")

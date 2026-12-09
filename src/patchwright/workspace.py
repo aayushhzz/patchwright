@@ -173,8 +173,11 @@ class Workspace:
             p = subprocess.run(self.check_command, cwd=self.root, capture_output=True, text=True,
                                timeout=CHECK_TIMEOUT_S)
             exit_code, output = p.returncode, (p.stdout or "") + (p.stderr or "")
-        except subprocess.TimeoutExpired:
-            exit_code, output = 124, f"timed out after {CHECK_TIMEOUT_S}s"
+        except subprocess.TimeoutExpired as e:
+            # keep what the check printed before it was killed; the timeout may hand back bytes
+            partial = "".join(x.decode(errors="replace") if isinstance(x, bytes) else (x or "")
+                              for x in (e.stdout, e.stderr))
+            exit_code, output = 124, f"{partial}\ntimed out after {CHECK_TIMEOUT_S}s"
         except OSError as e:
             exit_code, output = 127, f"could not start check: {e}"
         result = CheckResult(cmd, exit_code, redact(output[-MAX_CHECK_OUTPUT:]))
