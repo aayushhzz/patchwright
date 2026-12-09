@@ -16,8 +16,20 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_ca
 
 
 SECRET_PATTERNS = [
-    (re.compile(r"sk-[A-Za-z0-9_-]{8,}"), "[REDACTED]"),
+    # PEM private key blocks (multi-line), before anything that could split them.
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), "[REDACTED]"),
+    # Prefixed env vars such as OPENAI_API_KEY=... or DB_PASSWORD=...
+    (re.compile(r"(\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)\s*=\s*)\S+"), r"\1[REDACTED]"),
+    # JSON string values for secret-named keys.
+    (re.compile(r'(?i)("(?:api[_-]?key|token|secret|password|passwd)"\s*:\s*)"[^"]*"'), r'\1"[REDACTED]"'),
     (re.compile(r"(?i)\b(api[_-]?key|token|secret|password)(\s*[=:]\s*)\S+"), r"\1\2[REDACTED]"),
+    (re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[REDACTED]"),
+    # Provider tokens.
+    (re.compile(r"sk-[A-Za-z0-9_-]{8,}"), "[REDACTED]"),
+    (re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED]"),
+    (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "[REDACTED]"),
+    (re.compile(r"AKIA[0-9A-Z]{16}"), "[REDACTED]"),
+    (re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"), "[REDACTED]"),
 ]
 
 
@@ -183,6 +195,6 @@ class Workspace:
             exit_code, output = 124, f"{partial}\ntimed out after {CHECK_TIMEOUT_S}s"
         except OSError as e:
             exit_code, output = 127, f"could not start check: {e}"
-        result = CheckResult(cmd, exit_code, redact(output[-MAX_CHECK_OUTPUT:]))
+        result = CheckResult(cmd, exit_code, redact(output)[-MAX_CHECK_OUTPUT:])
         self.checks.append(result)
         return result
