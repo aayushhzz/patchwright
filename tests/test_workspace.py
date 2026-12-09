@@ -23,6 +23,47 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.ws.resolve("link/x.txt")
 
+    def test_confinement_across_all_tools_and_git_dir(self):
+        # SPEC-018 (R15): every path tool rejects or skips paths and symlinks escaping the root,
+        # and .git is never writable regardless of case.
+        outside = tempfile.mkdtemp()
+        secret = os.path.join(outside, "secret.txt")
+        with open(secret, "w", encoding="utf-8") as f:
+            f.write("TOPSECRET needle\n")
+        os.symlink(secret, os.path.join(self.root, "leak.txt"))  # file symlink escaping the root
+        os.symlink(outside, os.path.join(self.root, "linkdir"))  # directory symlink escaping the root
+        with open(os.path.join(self.root, "inside.txt"), "w", encoding="utf-8") as f:
+            f.write("inside needle\n")
+
+        # read_file, write_file, edit_file reject escaping paths (file and directory symlinks)
+        for bad in ["leak.txt", "linkdir/secret.txt", "linkdir/new.txt"]:
+            with self.assertRaises(ToolError, msg=f"read_file {bad}"):
+                self.ws.read_file(bad)
+            with self.assertRaises(ToolError, msg=f"write_file {bad}"):
+                self.ws.write_file(bad, "pwned")
+        with self.assertRaises(ToolError):
+            self.ws.edit_file("leak.txt", "TOPSECRET", "pwned")
+        with open(secret, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "TOPSECRET needle\n")
+        self.assertFalse(os.path.exists(os.path.join(outside, "new.txt")))
+
+        # list_files and search skip escaping symlinks instead of reporting or reading through them
+        listing = self.ws.list_files()
+        self.assertIn("inside.txt", listing)
+        self.assertNotIn("leak.txt", listing)
+        self.assertNotIn("linkdir", listing)
+        found = self.ws.search("needle")
+        self.assertIn("inside.txt", found)
+        self.assertNotIn("TOPSECRET", found)
+        self.assertNotIn("leak.txt", found)
+
+        # .git is never writable, in any letter case, nor via a nested path
+        for bad in [".git/config", ".GIT/config", ".Git/HEAD", ".git/hooks/pre-commit", ".GIT/hooks/x"]:
+            with self.assertRaises(ToolError, msg=f"write_file {bad}"):
+                self.ws.write_file(bad, "x")
+            with self.assertRaises(ToolError, msg=f"edit_file {bad}"):
+                self.ws.edit_file(bad, "a", "b")
+
     def test_timed_out_check_keeps_partial_output(self):
         # SPEC-015 (R12): a timed-out check reports exit 124 and keeps the output it printed before the timeout.
         from unittest import mock

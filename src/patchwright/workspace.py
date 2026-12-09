@@ -102,11 +102,17 @@ class Workspace:
     def rel(self, full: str) -> str:
         return os.path.relpath(full, self.root).replace(os.sep, "/")
 
+    def _inside(self, full: str) -> bool:
+        # shortcut: resolves every symlink per file, fine for repo-sized trees; a cached check would be faster
+        return os.path.commonpath([self.root, os.path.realpath(full)]) == self.root
+
     def list_files(self, pattern: str = "*") -> str:
         out: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and self._inside(os.path.join(dirpath, d)))
             for name in sorted(filenames):
+                if not self._inside(os.path.join(dirpath, name)):
+                    continue  # a symlink escaping the repo is not listed
                 rel = self.rel(os.path.join(dirpath, name))
                 if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(name, pattern):
                     out.append(rel)
@@ -119,9 +125,11 @@ class Workspace:
             raise ToolError("search text must not be empty")
         hits: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and self._inside(os.path.join(dirpath, d)))
             for name in sorted(filenames):
                 full = os.path.join(dirpath, name)
+                if not self._inside(full):
+                    continue  # a symlink escaping the repo is never read
                 try:
                     with open(full, encoding="utf-8") as f:
                         for lineno, line in enumerate(f, 1):
@@ -145,7 +153,8 @@ class Workspace:
 
     def _writable(self, full: str) -> str:
         rel = self.rel(full)
-        if rel == ".git" or rel.startswith(".git/"):
+        # casefold: .GIT or .Git reach the same directory on case-insensitive filesystems
+        if rel.casefold() == ".git" or rel.casefold().startswith(".git/"):
             raise ToolError("the .git directory is not writable")
         if rel in self.protected:
             raise ToolError(f"{rel} is the execution log; the agent may not edit it")
