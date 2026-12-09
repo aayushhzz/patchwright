@@ -87,6 +87,25 @@ class CliTests(unittest.TestCase):
                                "not verified", "step limit", "", 0))
         self.assertIn("introduced by this run", out)
 
+    def test_report_contains_required_sections(self):
+        # SPEC-015 (R12): the final report shows task, status, stop reason, changed files,
+        # baseline and every post-edit check with a pass/fail label, and the agent summary.
+        out = render(RunReport("fix the typo", CheckResult("c", 0, ""), ["a.py", "b.py"],
+                               [CheckResult("c", 0, ""), CheckResult("c", 1, "boom")],
+                               "not verified", "model finished", "Changed a.py.", 0))
+        self.assertIn("Task: fix the typo", out)
+        self.assertIn("Status: **not verified**", out)
+        self.assertIn("Stopped: model finished", out)
+        self.assertIn("### Files changed\n- a.py\n- b.py", out)
+        self.assertIn("baseline before edits: `c` exit 0 (PASS)", out)
+        self.assertIn("- `c`: exit 0 (PASS)", out)
+        self.assertIn("- `c`: exit 1 (FAIL, introduced by this run)", out)
+        self.assertIn("### Agent summary\nChanged a.py.", out)
+        # no summary: the early-stop fallback replaces the agent text, and no files means "none"
+        out = render(RunReport("t", CheckResult("c", 0, ""), [], [], "no changes", "step limit", "", 0))
+        self.assertIn("### Files changed\n- none", out)
+        self.assertIn("(no summary: the run stopped before the model finished)", out)
+
     def test_failure_label_detects_new_failure_over_failing_baseline(self):
         # SPEC-013 (R9): with a failing baseline, a changed exit code or output is not labeled pre-existing.
         def report(post):
