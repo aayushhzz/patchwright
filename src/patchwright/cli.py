@@ -31,6 +31,13 @@ def render(report: RunReport) -> str:
     def mark(res) -> str:
         return "PASS" if res.passed else "FAIL"
 
+    def check_label(res) -> str:
+        if res.passed:
+            return "PASS"
+        if report.baseline.passed:
+            return "FAIL, introduced by this run"
+        return "FAIL, pre-existing: baseline also failed"
+
     lines = [
         "## Patchwright run",
         f"Task: {report.task}",
@@ -42,7 +49,7 @@ def render(report: RunReport) -> str:
         "",
         "### Checks",
         f"- baseline before edits: `{report.baseline.command}` exit {report.baseline.exit_code} ({mark(report.baseline)})",
-        *[f"- `{c.command}`: exit {c.exit_code} ({mark(c)})" for c in report.checks],
+        *[f"- `{c.command}`: exit {c.exit_code} ({check_label(c)})" for c in report.checks],
         "",
         "### Agent summary",
         report.final_text or "(no summary: the run stopped before the model finished)",
@@ -52,7 +59,7 @@ def render(report: RunReport) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, model=None) -> int:
     parser = argparse.ArgumentParser(prog="patchwright", description="Mini coding agent for one Git repository.")
     parser.add_argument("repo", help="path to the Git repository to work on")
     parser.add_argument("task", help="natural-language change request")
@@ -61,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=os.environ.get("PATCHWRIGHT_MODEL", DEFAULT_MODEL))
     parser.add_argument("--max-steps", type=int, default=30)
     parser.add_argument("--max-repairs", type=int, default=2)
+    parser.add_argument("--log", help="also write the execution log to this file")
     args = parser.parse_args(argv)
 
     root = os.path.realpath(args.repo)
@@ -76,16 +84,30 @@ def main(argv: list[str] | None = None) -> int:
     if not check:
         print("patchwright: could not detect a check command; pass --check", file=sys.stderr)
         return 2
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("patchwright: set ANTHROPIC_API_KEY for live runs", file=sys.stderr)
-        return 2
+    if model is None:
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            print("patchwright: set ANTHROPIC_API_KEY for live runs", file=sys.stderr)
+            return 2
+        from .model import AnthropicModel
 
-    from .model import AnthropicModel
+        model = AnthropicModel(args.model)
 
-    print(f"Working in {root}; {len(preexisting)} pre-existing changed path(s) will be protected.")
-    ws = Workspace(root, check, preexisting_dirty=preexisting)
-    agent = Agent(ws, AnthropicModel(args.model), max_steps=args.max_steps, max_repairs=args.max_repairs)
-    report = agent.run(args.task)
-    print()
-    print(render(report))
+    log_file = open(args.log, "w", encoding="utf-8") if args.log else None
+
+    def log(msg: str) -> None:
+        print(msg)
+        if log_file:
+            log_file.write(msg + "\n")
+            log_file.flush()
+
+    try:
+        log(f"Working in {root}; {len(preexisting)} pre-existing changed path(s) will be protected.")
+        ws = Workspace(root, check, preexisting_dirty=preexisting)
+        agent = Agent(ws, model, max_steps=args.max_steps, max_repairs=args.max_repairs, log=log)
+        report = agent.run(args.task)
+        log("")
+        log(render(report))
+    finally:
+        if log_file:
+            log_file.close()
     return 0 if report.status == "verified" else 1
