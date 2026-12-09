@@ -90,6 +90,7 @@ class Agent:
         self.edited = False
         self.check_current = False  # the latest check run passed
         self.failed_after_edit = 0
+        self.edit_unchecked = False  # an edit happened since the last run_check; a failing check now is a repair cycle
         self.refused_edits = 0
         self.clarification = None  # question the model asked; ends the run
 
@@ -143,6 +144,8 @@ class Agent:
 
         if self.clarification is not None and not self.edited:
             status = "needs clarification"
+        elif stopped in ("step limit", "repair limit"):
+            status = "not verified"  # hitting either bound never verifies
         elif not self.edited:
             status = "no changes"
         else:
@@ -200,6 +203,7 @@ class Agent:
                     out = self.ws.write_file(args["path"], args["content"])
                 self.diff_lines += delta
                 self.edited = True
+                self.edit_unchecked = True
                 self.check_current = False
                 return out, False
             if name == "ask_clarification":
@@ -211,8 +215,9 @@ class Agent:
             if name == "run_check":
                 res = self.ws.run_check()
                 self.check_current = res.passed
-                if self.edited and not res.passed:
+                if self.edit_unchecked and not res.passed:
                     self.failed_after_edit += 1
+                self.edit_unchecked = False
                 return f"exit {res.exit_code} ({'PASS' if res.passed else 'FAIL'})\n{res.output}", False
             raise ToolError(f"unknown tool: {name}")
         except (ToolError, KeyError, TypeError, OSError, UnicodeError) as e:
