@@ -52,6 +52,31 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(len(report.files_changed), 3)
         self.assertEqual(report.status, "verified")
 
+    def test_editing_an_existing_file_without_reading_it_is_refused(self):
+        # R6: a file must be read in this run before it is edited or overwritten.
+        root = make_repo()
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Change notes."),
+            call("edit_file", "e", path="notes.txt", old="original", new="changed"),
+            call("write_file", "w", path="notes.txt", content="overwritten\n"),
+            text("done"),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), model, log=lambda *_: None).run("change notes")
+        self.assertEqual(report.files_changed, [])
+        with open(os.path.join(root, "notes.txt")) as f:
+            self.assertEqual(f.read(), "original\n")
+
+    def test_reading_then_editing_is_allowed(self):
+        root = make_repo()
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Change notes."),
+            call("read_file", "r", path="notes.txt"),
+            call("edit_file", "e", path="notes.txt", old="original", new="changed"),
+            text("done"),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), model, log=lambda *_: None).run("change notes")
+        self.assertEqual(report.files_changed, ["notes.txt"])
+
     def test_run_stops_when_the_line_budget_would_be_exceeded(self):
         # R6: an edit that would push the run past 1000 changed lines is not applied; the run stops.
         root = make_repo()

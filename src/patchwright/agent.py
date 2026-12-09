@@ -84,6 +84,7 @@ class Agent:
         self.max_diff_lines = max_diff_lines
         self.diff_lines = 0  # lines added plus removed so far in this run
         self.diff_limit = False
+        self.read_paths: set[str] = set()  # files read in this run; existing files must be read before edits
         self.log = log
         self.plan_submitted = False
         self.edited = False
@@ -165,7 +166,10 @@ class Agent:
             if name == "search":
                 return self.ws.search(str(args.get("text") or "")), False
             if name == "read_file":
-                return self.ws.read_file(str(args.get("path") or "")), False
+                path = str(args.get("path") or "")
+                text = self.ws.read_file(path)
+                self.read_paths.add(self.ws.rel(self.ws.resolve(path)))
+                return text, False
             if name == "submit_plan":
                 plan = str(args.get("plan") or "").strip()
                 if not plan:
@@ -175,6 +179,9 @@ class Agent:
             if name in ("edit_file", "write_file"):
                 if not self.plan_submitted:
                     raise ToolError("call submit_plan before editing")
+                full = self.ws.resolve(args["path"])
+                if os.path.isfile(full) and self.ws.rel(full) not in self.read_paths:
+                    raise ToolError(f"read {args['path']} with read_file before editing or overwriting it")
                 if self.repairs_exhausted:
                     self.refused_edits += 1
                     raise ToolError("repair limit reached; no more edits")

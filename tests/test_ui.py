@@ -27,6 +27,7 @@ def text(s):
 def fixing_model(_name):
     return ScriptedModel([
         call("submit_plan", "p", plan="Change notes.txt to new."),
+        call("read_file", "r", path="notes.txt"),
         call("write_file", "w", path="notes.txt", content="new\n"),
         call("run_check", "c"),
         text("Changed notes.txt."),
