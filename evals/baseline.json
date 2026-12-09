@@ -1,6 +1,6 @@
 {
   "dev": 1.0,
-  "git_head": "380ad50cecc41dfec4815f98848dbbae5bb92605",
+  "git_head": "eac1adf52bc3ad0af18e68b00f9a9a2ab9264085",
   "heldout": null,
   "results": {
     "patchwright-unit-tests": true,
@@ -13,9 +13,9 @@
   "traces": {
     "escalations": 0,
     "gate_pass_rate": 0.0,
-    "runs": 1,
+    "runs": 2,
     "tool_calls": 0,
     "tool_error_rate": null
   },
-  "ts": "2026-12-09T02:50:13Z"
+  "ts": "2026-12-09T02:50:34Z"
 }
