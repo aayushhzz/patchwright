@@ -47,6 +47,40 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             ws.write_file("notes.txt", "overwrite")
 
+    def test_dirty_protection_subdir_rename_and_case(self):
+        # SPEC-016 (R13): files modified, untracked or renamed before the run are refused by
+        # write_file and edit_file, including files in subdirectories and case-variant names.
+        from unittest import mock
+        import patchwright.workspace as workspace
+        os.makedirs(os.path.join(self.root, "sub"))
+        with open(os.path.join(self.root, "sub", "a.txt"), "w") as f:
+            f.write("one\n")
+        with open(os.path.join(self.root, "sub", "b.txt"), "w") as f:
+            f.write("two\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "subdir")
+        with open(os.path.join(self.root, "sub", "a.txt"), "w") as f:      # modified in a subdir
+            f.write("mine\n")
+        with open(os.path.join(self.root, "sub", "new.txt"), "w") as f:   # untracked in a subdir
+            f.write("new\n")
+        git(self.root, "mv", "sub/b.txt", "sub/renamed.txt")               # renamed in a subdir
+        with open(os.path.join(self.root, "notes.txt"), "w") as f:        # modified at the root
+            f.write("local edit\n")
+        ws = Workspace(self.root, [sys.executable, "-c", "pass"], preexisting_dirty=dirty_paths(self.root))
+        for path in ["sub/a.txt", "sub/new.txt", "sub/renamed.txt", "sub/b.txt", "notes.txt", "NOTES.txt"]:
+            with self.assertRaises(ToolError, msg=path):
+                ws.write_file(path, "overwrite")
+        with self.assertRaises(ToolError):
+            ws.edit_file("sub/renamed.txt", "two", "x")
+        with self.assertRaises(ToolError):
+            ws.edit_file("Sub/A.txt", "mine", "x")
+        # an untouched committed file is still writable
+        with open(os.path.join(self.root, "sub", "clean.txt"), "w") as f:
+            f.write("clean\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "clean")
+        self.assertIn("wrote", ws.write_file("sub/fresh.txt", "ok"))
+
     def test_dirty_paths_reports_modified_and_untracked(self):
         with open(os.path.join(self.root, "notes.txt"), "w") as f:
             f.write("changed\n")
