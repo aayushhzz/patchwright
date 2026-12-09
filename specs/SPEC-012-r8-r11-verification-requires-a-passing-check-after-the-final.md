@@ -1,6 +1,6 @@
 # SPEC-012: R8 R11 verification requires a passing check after the final edit
 
-status: open
+status: done
 source: Assignment 3.D and 5: run checks after changes; claim verified only with captured passing evidence
 test: tests/test_agent.py::AgentTests.test_edit_after_passing_check_invalidates_verified
 run: PYTHONPATH=src:tests python3 -m unittest test_agent.AgentTests.test_edit_after_passing_check_invalidates_verified
