@@ -26,6 +26,34 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(is_error)
         self.assertFalse(os.path.exists(os.path.join(root, "new.txt")))
 
+    def test_plan_required_before_edit_or_write(self):
+        # SPEC-007: edit_file and write_file are refused, and leave files untouched, until submit_plan succeeds.
+        root = make_repo()
+        target = os.path.join(root, "notes.txt")
+        with open(target, "w") as f:
+            f.write("original\n")
+        agent = Agent(Workspace(root, [PY, "-c", "pass"]), ScriptedModel([]), log=lambda *_: None)
+        for name, args in [("edit_file", {"path": "notes.txt", "old": "original", "new": "changed"}),
+                           ("write_file", {"path": "new.txt", "content": "x"})]:
+            msg, is_error = agent._dispatch(name, args)
+            self.assertTrue(is_error, name)
+            self.assertIn("submit_plan", msg)
+        # An empty plan does not count as a successful submit_plan.
+        msg, is_error = agent._dispatch("submit_plan", {"plan": "   "})
+        self.assertTrue(is_error)
+        msg, is_error = agent._dispatch("edit_file", {"path": "notes.txt", "old": "original", "new": "changed"})
+        self.assertTrue(is_error)
+        with open(target) as f:
+            self.assertEqual(f.read(), "original\n")
+        self.assertFalse(os.path.exists(os.path.join(root, "new.txt")))
+        # Once a non-empty plan is recorded, editing is allowed.
+        _, is_error = agent._dispatch("submit_plan", {"plan": "Change notes.txt."})
+        self.assertFalse(is_error)
+        _, is_error = agent._dispatch("read_file", {"path": "notes.txt"})
+        self.assertFalse(is_error)
+        _, is_error = agent._dispatch("edit_file", {"path": "notes.txt", "old": "original", "new": "changed"})
+        self.assertFalse(is_error)
+
     def test_ambiguous_task_stops_with_a_clarification_question(self):
         # R4: when the task is ambiguous the agent asks instead of guessing; it edits nothing and stops.
         root = make_repo()
