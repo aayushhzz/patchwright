@@ -6,10 +6,10 @@
 # and launches the Swarm UI on http://127.0.0.1:8765 (with automatic port fallback).
 #
 # Usage:
-#   bash scripts/setup.sh
-#   bash scripts/setup.sh --repo https://github.com/<you>/patchwright.git
-#   bash scripts/setup.sh --setup-only
-#   bash scripts/setup.sh --offline --setup-only
+#   bash setup.sh
+#   bash setup.sh --repo https://github.com/<you>/patchwright.git
+#   bash setup.sh --setup-only
+#   bash setup.sh --offline --setup-only
 set -euo pipefail
 
 REPO_URL=""
@@ -129,8 +129,8 @@ if [ -z "$PY_BIN" ]; then
   echo "ERROR: Python 3.10+ could not be installed automatically. Install Python 3.10+ and re-run." >&2
   exit 1
 fi
-# Ensure venv module works on Debian/Ubuntu where python3-venv is separate
-if ! "$PY_BIN" -m venv --help >/dev/null 2>&1 && have apt-get && [ "$OFFLINE" -eq 0 ]; then
+# Ensure venv + ensurepip work on Debian/Ubuntu where python3-venv is separate
+if { ! "$PY_BIN" -m venv --help >/dev/null 2>&1 || ! "$PY_BIN" -c 'import ensurepip' >/dev/null 2>&1; } && have apt-get && [ "$OFFLINE" -eq 0 ]; then
   install_pkg python3-venv || true
 fi
 printf '  OK: git (%s), python (%s)\n' "$(git --version | awk '{print $3}')" "$("$PY_BIN" --version)"
@@ -191,6 +191,11 @@ step "4/7 Setting up examples/starter-app target repository"
 STARTER="$ROOT/examples/starter-app"
 if [ ! -d "$STARTER/.git" ]; then
   mkdir -p "$STARTER/starter_app" "$STARTER/tests"
+  cat >"$STARTER/.gitignore" <<'EOF'
+.venv/
+__pycache__/
+*.pyc
+EOF
   cat >"$STARTER/README.md" <<'EOF'
 # starter-app
 
@@ -249,7 +254,11 @@ else
 fi
 
 if [ "$OFFLINE" -eq 0 ] && [ ! -d "$STARTER/.venv" ]; then
-  "$PY_BIN" -m venv "$STARTER/.venv" && "$STARTER/.venv/bin/python" -m pip install -q pytest || true
+  if "$PY_BIN" -m venv "$STARTER/.venv"; then
+    STARTER_PY="$STARTER/.venv/bin/python"
+    [ -x "$STARTER/.venv/Scripts/python.exe" ] && STARTER_PY="$STARTER/.venv/Scripts/python.exe"
+    "$STARTER_PY" -m pip install -q pytest || true
+  fi
 fi
 
 # 5. Model backend: Anthropic if key set, else install/start Ollama & pull planner + coder models
@@ -315,6 +324,9 @@ fi
 
 if [ "$SETUP_ONLY" -eq 1 ]; then
   printf '\nSetup complete! Backend: %s\n' "$BACKEND"
+  if [ -n "$OLLAMA_PID" ]; then
+    printf '  Note:      Ollama was started temporarily for setup; run "ollama serve" before starting Patchwright.\n'
+  fi
   printf '  Start UI:  PYTHONPATH=%s/src %s -m patchwright.ui --port %s\n' "$ROOT" "$VENV_PY" "$PORT"
   printf '  Run CLI:   PYTHONPATH=%s/src %s -m patchwright "%s" "<task>" --log run.log\n' "$ROOT" "$VENV_PY" "$STARTER"
   exit 0

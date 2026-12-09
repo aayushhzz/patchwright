@@ -76,13 +76,14 @@ class ModelSelectionTests(unittest.TestCase):
         self.assertIs(model.think, False)
 
     def test_planner_role_selects_stronger_thinking_model(self):
-        planner = make_model("", env={}, role="planner")
-        self.assertIsInstance(planner, OllamaModel)
-        self.assertEqual(planner.model, "qwen3:8b")
-        self.assertIs(planner.think, True)
-        coder = make_model("claude-sonnet-5-5", env={}, role="coder")
-        self.assertEqual(coder.model, "qwen2.5-coder")
-        self.assertIs(coder.think, False)
+        with mock.patch("patchwright.model.installed_ollama_models", return_value=[]):
+            planner = make_model("", env={}, role="planner")
+            self.assertIsInstance(planner, OllamaModel)
+            self.assertEqual(planner.model, "qwen3:8b")
+            self.assertIs(planner.think, True)
+            coder = make_model("claude-sonnet-5-5", env={}, role="coder")
+            self.assertEqual(coder.model, "qwen2.5-coder")
+            self.assertIs(coder.think, False)
 
     def test_think_flag_sent_in_ollama_payload(self):
         fake = FakeOllama({"content": "ok"})
