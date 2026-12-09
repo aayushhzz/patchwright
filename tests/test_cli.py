@@ -33,6 +33,26 @@ class CliTests(unittest.TestCase):
                                "not verified", "step limit", "", 0))
         self.assertIn("introduced by this run", out)
 
+    def test_ambiguous_task_exits_nonzero_and_logs_question(self):
+        # R4: ask_clarification stops the run before any edit, reports the question, and exits non-zero.
+        root = make_repo()
+        log = os.path.join(tempfile.mkdtemp(), "run.log")
+        question = "Should the helper go in utils.py or strings.py?"
+        model = ScriptedModel([
+            [{"type": "tool_use", "id": "q", "name": "ask_clarification", "input": {"question": question}}],
+            [{"type": "text", "text": "never reached"}],
+        ])
+        code = main([root, "add a helper", "--check", f"{PY} -c pass", "--log", log], model=model)
+        self.assertNotEqual(code, 0)
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(f"[stop] asked the user: {question}", text)
+        self.assertIn("**needs clarification**", text)
+        self.assertIn(question, text)
+        self.assertNotIn("never reached", text)
+        with open(os.path.join(root, "notes.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "original\n")
+
 
 if __name__ == "__main__":
     unittest.main()
