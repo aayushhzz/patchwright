@@ -109,8 +109,9 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(len(report.checks), 2)
 
     def test_end_to_end_fixes_divide_and_is_verified(self):
-        if not os.path.isdir(STARTER):
-            self.skipTest("examples/starter-app is not present")
+        # Runs only on the assignment's starter (starter_app/calc.py), not on any other clone in examples/.
+        if not os.path.isfile(os.path.join(STARTER, "starter_app", "calc.py")):
+            self.skipTest("assignment starter (examples/starter-app/starter_app/calc.py) is not present")
         root = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "examples", "starter-app"))
         import tempfile
         clone = os.path.join(tempfile.mkdtemp(prefix="pw-e2e-"), "starter")

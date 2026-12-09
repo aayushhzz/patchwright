@@ -19,6 +19,74 @@
     {
       "file": "SPEC-005-r17-submission-artifacts-exist-sample-execution-log-limitati.md",
       "sha": "adf4e55f6fe5e491a126b4e4e364775fa739c3911454725e16866e9e66b0f75a"
+    },
+    {
+      "file": "SPEC-006-r1-inspect-repository-files-without-hard-coded-paths.md",
+      "sha": "15bc0e9e36d2f834ce1fa012e638e8acd3a2168786d5804475efb5f0cfabbb0d"
+    },
+    {
+      "file": "SPEC-007-r2-auto-detect-npm-unittest-and-pytest-with-check-override.md",
+      "sha": "ae951071291bcdd2b110ed4bf10756cb734dae8b2413a658d8f222c74af83ac9"
+    },
+    {
+      "file": "SPEC-008-r3-refuse-all-edits-before-submit-plan-succeeds.md",
+      "sha": "e8ae9b818b6d1b1395c2f6c35f9309713cd04a019a7b45b87a87456d36aecc73"
+    },
+    {
+      "file": "SPEC-009-r4-ambiguous-task-exits-non-zero-and-logs-clarification-ques.md",
+      "sha": "6ccc20b9605c4c5770b03e982833751d1022aa2da27228e9dc698ac26be016f9"
+    },
+    {
+      "file": "SPEC-010-r5-tool-errors-return-is-error-without-crashing-the-loop.md",
+      "sha": "0510c8cebe06e5419904cd712593b91e8fd97a74be3fff665e56653ec1b7429c"
+    },
+    {
+      "file": "SPEC-011-r6-enforce-focused-edits-via-read-before-edit-and-line-budge.md",
+      "sha": "313e0b12cb01f571b471c57cb10c1fcc699b04b23bb50d77b6c1818e1b2d3c0a"
+    },
+    {
+      "file": "SPEC-012-r7-execution-log-creates-parent-dirs-and-captures-baseline-o.md",
+      "sha": "0d567a67879d38a9e139627db11ed28a295b8cc3aa6678fa22d18b84b8c2d3f9"
+    },
+    {
+      "file": "SPEC-013-r8-r11-verification-requires-a-passing-check-after-the-final.md",
+      "sha": "695bc807211ddffd919311556906d8491ebdc1a0a7095c045f75b4854e9d4e22"
+    },
+    {
+      "file": "SPEC-014-r9-distinguish-newly-introduced-failures-over-a-failing-base.md",
+      "sha": "5ef36e2dec24cdf0eac65b500034920732331f6720139f07ae7225615a3a9119"
+    },
+    {
+      "file": "SPEC-015-r10-bounded-repair-and-step-limits-stop-the-loop-cleanly.md",
+      "sha": "d12ac5591a2d1c2aa1ca118049183f28134979b747cb9300f28ffe39b779b426"
+    },
+    {
+      "file": "SPEC-016-r12-final-report-includes-changed-files-all-checks-and-unres.md",
+      "sha": "cc2ea414b37f140c28ba50a13ef3cf9f11906e0fc81c8f53763106e5728fcbd9"
+    },
+    {
+      "file": "SPEC-017-r13-pre-existing-dirty-files-protected-across-subdirs-rename.md",
+      "sha": "fe59d389dff85502895bc2f66c42d8373776265fee9c6dc3b7cda726b626d841"
+    },
+    {
+      "file": "SPEC-018-r14-hardened-secret-redaction-across-check-output-and-logs.md",
+      "sha": "39393f2c1901e1916b991d8d490c8ea4c1f70685d81af0826e0fe69deb2301f6"
+    },
+    {
+      "file": "SPEC-019-r15-path-confinement-and-git-protection-across-every-tool.md",
+      "sha": "36ae8aff390cc5f99b00e8ee7d2c8bbddb3b2a15795219daccd4547a1d9492fc"
+    },
+    {
+      "file": "SPEC-020-r16-end-to-end-generalization-on-a-second-starter-app-task.md",
+      "sha": "f8e9a90597d54ecbe074a5fbf8838254e0d39425ec32c6dbdab23db029670fee"
+    },
+    {
+      "file": "SPEC-021-opt-1-local-ollama-adapter-fallback-handles-errors-cleanly.md",
+      "sha": "1f05a6aa5255f54e0cead03c014f3b7f7d23dba1ac856bf6c5367d2c0712ec76"
+    },
+    {
+      "file": "SPEC-022-opt-2-local-orchestration-ui-queue-live-log-honest-status-an.md",
+      "sha": "c02e621fa07f810302a4d3f8092ed1f7ff4ee5675ff2f0b4725a8e14e34bdfd7"
     }
   ]
 }

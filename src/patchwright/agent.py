@@ -152,7 +152,10 @@ class Agent:
     def _preview(self, name: str, args: dict) -> tuple[str, str]:
         """Old and new text an edit would produce, without writing. Invalid edits return (old, old)."""
         full = self.ws.resolve(args["path"])
-        old = open(full, encoding="utf-8").read() if os.path.isfile(full) else ""
+        old = ""
+        if os.path.isfile(full):
+            with open(full, encoding="utf-8") as f:
+                old = f.read()
         if name == "write_file":
             return old, args["content"]
         if old.count(args["old"]) != 1:
