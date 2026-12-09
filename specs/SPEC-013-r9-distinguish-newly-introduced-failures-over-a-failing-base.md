@@ -1,6 +1,6 @@
 # SPEC-013: R9 distinguish newly introduced failures over a failing baseline
 
-status: open
+status: done
 source: Assignment 3.D: distinguish pre-existing failures from failures introduced by the change
 test: tests/test_cli.py::CliTests.test_failure_label_detects_new_failure_over_failing_baseline
 run: PYTHONPATH=src:tests python3 -m unittest test_cli.CliTests.test_failure_label_detects_new_failure_over_failing_baseline
