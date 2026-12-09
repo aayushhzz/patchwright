@@ -199,6 +199,36 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.files_changed, ["tests/test_slugify.py", "text_utils.py"])
         self.assertTrue(report.checks[-1].passed)
 
+    def test_tool_errors_recover_cleanly(self):
+        # SPEC-009: misuse returns is_error=True to the model instead of raising out of the loop.
+        root = make_repo()
+        with open(os.path.join(root, "latin.txt"), "wb") as f:
+            f.write(b"caf\xe9 au lait\nduplicate\nduplicate\n")
+        with open(os.path.join(root, "notes.txt"), "w") as f:
+            f.write("original\n")
+        agent = Agent(Workspace(root, [PY, "-c", "pass"]), ScriptedModel([]), log=lambda *_: None)
+        agent._dispatch("submit_plan", {"plan": "Edit the notes."})
+        agent._dispatch("read_file", {"path": "latin.txt"})
+        agent._dispatch("read_file", {"path": "notes.txt"})
+        cases = [
+            ("edit_file", {"path": "latin.txt", "old": "au", "new": "x"}),        # non-UTF-8 file
+            ("edit_file", {"path": "notes.txt", "old": "missing", "new": "x"}),   # no match
+            ("edit_file", {"path": "latin.txt", "old": "duplicate", "new": "x"}),  # two matches
+            ("edit_file", {"path": "notes.txt"}),                                  # missing keys
+            ("write_file", {"path": "new.txt"}),                                   # missing content
+            ("read_file", {"path": "nope.txt"}),                                   # missing file
+            ("search", {"text": ""}),                                              # empty search
+            ("no_such_tool", {}),                                                  # unknown tool
+        ]
+        for name, args in cases:
+            with self.subTest(name=name, args=args):
+                msg, is_error = agent._dispatch(name, args)
+                self.assertTrue(is_error)
+                self.assertTrue(msg.startswith("ERROR"), msg)
+        with open(os.path.join(root, "notes.txt")) as f:
+            self.assertEqual(f.read(), "original\n")
+        self.assertFalse(os.path.exists(os.path.join(root, "new.txt")))
+
 
 if __name__ == "__main__":
     unittest.main()
