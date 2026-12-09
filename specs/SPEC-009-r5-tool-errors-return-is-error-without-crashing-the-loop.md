@@ -1,6 +1,6 @@
 # SPEC-009: R5 tool errors return is_error without crashing the loop
 
-status: open
+status: done
 source: Assignment 3.C and 4: explicit tools return captured results and recoverable errors
 test: tests/test_agent.py::AgentTests.test_tool_errors_recover_cleanly
 run: PYTHONPATH=src:tests python3 -m unittest test_agent.AgentTests.test_tool_errors_recover_cleanly
