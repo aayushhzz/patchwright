@@ -29,10 +29,15 @@
   .state-error { color: var(--bad); border-color: var(--bad); }
   .state-paused { color: #b54708; border-color: #b54708; }
   #events { display: grid; gap: 8px; margin-top: 10px; }
-  .ev { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 6px; padding: 8px 10px; background: rgba(127,127,127,.04); }
+  .ev { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 6px; padding: 6px 10px; background: rgba(127,127,127,.04); }
   .ev-head { display: flex; gap: 8px; align-items: baseline; font-family: ui-monospace, monospace; font-size: 13px; word-break: break-word; }
+  .ev summary.ev-head { cursor: pointer; list-style: none; }
+  .ev summary.ev-head::-webkit-details-marker { display: none; }
+  .ev-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .ev-caret { color: var(--muted); font-size: 11px; flex-shrink: 0; }
+  details.ev[open] .ev-caret { transform: rotate(90deg); display: inline-block; }
   .ev-tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; background: rgba(127,127,127,.14); flex-shrink: 0; }
-  .ev-body { margin: 6px 0 0; padding: 8px; border-radius: 4px; background: rgba(127,127,127,.08); font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; max-height: 200px; overflow: auto; }
+  .ev-body { margin: 6px 0 0; padding: 8px; border-radius: 4px; background: rgba(127,127,127,.08); font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; max-height: 240px; overflow: auto; }
   .ev-plan, .ev-human { border-left-color: #2563eb; }
   .ev-baseline, .ev-check, .ev-model { border-left-color: var(--ok); }
   .ev-pause, .ev-permission { border-left-color: #d97706; }
@@ -95,6 +100,7 @@
 <script>
   let selected = [];
   let current = null;
+  const openEvents = new Set();
 
   function cell(text, cls) {
     const td = document.createElement("td");
@@ -197,23 +203,41 @@
         groups.push({ kind: "info", head: line, body: [] });
       }
     }
-    for (const g of groups) {
-      const ev = document.createElement("div");
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      const bodyText = g.body.join("\n").replace(/^\n+|\n+$/g, "");
+      const hasDetails = Boolean(bodyText) || g.head.length > 90 || g.kind === "model" || g.kind === "human";
+      const evKey = `${r.id}:${i}`;
+      const ev = document.createElement(hasDetails ? "details" : "div");
       ev.className = "ev" + (g.kind ? " ev-" + g.kind : "");
-      const hdr = document.createElement("div");
+      if (hasDetails) {
+        ev.open = openEvents.has(evKey);
+        ev.addEventListener("toggle", () => {
+          if (ev.open) openEvents.add(evKey);
+          else openEvents.delete(evKey);
+        });
+      }
+      const hdr = document.createElement(hasDetails ? "summary" : "div");
       hdr.className = "ev-head";
+      if (hasDetails) {
+        const caret = document.createElement("span");
+        caret.className = "ev-caret";
+        caret.textContent = "▸";
+        hdr.appendChild(caret);
+      }
       const tag = document.createElement("span");
       tag.className = "ev-tag";
       tag.textContent = g.kind;
       const txt = document.createElement("span");
+      txt.className = hasDetails ? "ev-preview" : "";
       txt.textContent = g.head;
       hdr.append(tag, txt);
       ev.appendChild(hdr);
-      const bodyText = g.body.join("\n").replace(/^\n+|\n+$/g, "");
-      if (bodyText) {
+      if (hasDetails) {
+        const fullText = bodyText ? (g.head + "\n" + bodyText) : g.head;
         const pre = document.createElement("pre");
         pre.className = "ev-body";
-        pre.textContent = bodyText;
+        pre.textContent = fullText;
         ev.appendChild(pre);
       }
       feed.appendChild(ev);
