@@ -1,6 +1,6 @@
 # SPEC-022: R17 submission artifacts exist: sample execution log, limitation note, separate starter-repo patch
 
-status: open
+status: done
 source: Assignment 7: What to submit
 test: tests/test_deliverables.py
 run: PYTHONPATH=src:tests python3 -m unittest test_deliverables -q

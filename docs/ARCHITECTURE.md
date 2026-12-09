@@ -47,6 +47,15 @@ Guards:
 
 - No OS sandbox around check commands; one check command per run.
 - No semantic index; search is substring only.
-- The UI keeps run state in memory; restarting it loses the list, though log files remain.
-- Ollama tool calling depends on the model; a model without tool support will not work.
-- The UI page is not yet tested in a browser.
+- The UI keeps the run list in memory; restarting it clears the list, though log files and `checkpoint.json` remain on disk.
+- Ollama tool calling depends on the model; small local models can occasionally mis-target file paths or skip `run_check` on larger multi-file repositories.
+
+## Observed Failure, Improvement & AI Assistance
+
+- **Real failure observed during live runs:** When running against local Ollama (`qwen3:8b`), the model double-escaped `\n` inside an `edit_file` replacement (introducing a `SyntaxError`) and then repeatedly submitted identical `old == new` no-op edits, while larger repos (`surtitle`) hit Ollama's default 4,096-token context cap (`HTTP 400`).
+- **Improvements implemented:**
+  1. `workspace.edit_file` now rejects no-op replacements (`old == new`) with `ToolError` so the model immediately gets actionable feedback.
+  2. `OllamaModel` now requests a 32K context window (`options.num_ctx = 32768`), separates thinking-enabled planning (`qwen3:8b`) from non-thinking coding (`qwen2.5-coder`), and compacts older `tool_result` bodies when history grows large.
+  3. Added LangGraph-style HITL checkpointing (`checkpoint.json`), mid-run pause, permission interrupts (`allow_dirty`, `expand_diff_budget`, `extra_repairs`), and steering via the Swarm UI.
+- **Next improvement to prioritize:** Run the repository's check command inside an OS/container sandbox (e.g., Docker with `--network=none` and read-only host mounts) so untrusted test commands cannot affect the host environment.
+- **Use of AI assistance:** AI coding assistants were used to help draft specs, implement iterative fixes, and run browser/unit verification; all design decisions, safety guards, live smoke tests, and final diffs were reviewed and verified directly against captured test output.

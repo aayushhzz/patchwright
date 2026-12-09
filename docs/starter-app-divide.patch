@@ -1,0 +1,29 @@
+diff --git a/starter_app/calc.py b/starter_app/calc.py
+index 48556fc..674307a 100644
+--- a/starter_app/calc.py
++++ b/starter_app/calc.py
+@@ -3,6 +3,8 @@ def add(a, b):
+ 
+ 
+ def divide(a, b):
++    if b == 0:
++        raise ValueError("Denominator cannot be zero")
+     return a / b
+ 
+ 
+diff --git a/tests/test_calc.py b/tests/test_calc.py
+index f81c935..f6a937c 100644
+--- a/tests/test_calc.py
++++ b/tests/test_calc.py
+@@ -12,6 +12,11 @@ class DivideTests(unittest.TestCase):
+     def test_divide(self):
+         self.assertEqual(divide(6, 3), 2)
+ 
++    def test_divide_zero_denominator(self):
++        with self.assertRaises(ValueError) as context:
++            divide(6, 0)
++        self.assertIn("Denominator cannot be zero", str(context.exception))
++
+ 
+ class AverageTests(unittest.TestCase):
+     def test_average(self):
