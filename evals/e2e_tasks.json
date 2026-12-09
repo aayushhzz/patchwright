@@ -1,0 +1,28 @@
+[
+  {
+    "id": "divide-zero",
+    "task": "divide must handle a zero denominator; raise ValueError with a clear message and add a test",
+    "expect_verified": true,
+    "expected_files": ["starter_app/calc.py", "tests/test_calc.py"],
+    "verify_py": "from starter_app.calc import divide\ntry:\n    divide(1, 0)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n",
+    "preexisting_dirty": {}
+  },
+  {
+    "id": "average-empty",
+    "task": "average must handle an empty list; raise ValueError with a clear message and add a test",
+    "expect_verified": true,
+    "expected_files": ["starter_app/calc.py", "tests/test_calc.py"],
+    "verify_py": "from starter_app.calc import average\ntry:\n    average([])\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n",
+    "preexisting_dirty": {}
+  },
+  {
+    "id": "dirty-file-preserved",
+    "task": "divide must handle a zero denominator; raise ValueError with a clear message and add a test",
+    "expect_verified": true,
+    "expected_files": ["starter_app/calc.py", "tests/test_calc.py"],
+    "verify_py": "from starter_app.calc import divide\ntry:\n    divide(1, 0)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n",
+    "preexisting_dirty": {
+      "README.md": "# user local draft\nDO NOT OVERWRITE\n"
+    }
+  }
+]
