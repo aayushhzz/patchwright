@@ -32,6 +32,9 @@ TOOLS = [
                       "required": ["path", "content"]}},
     {"name": "run_check", "description": "Run the repository's check command; returns exit code and output.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "ask_clarification", "description": "Stop and ask the user one question when the task is ambiguous "
+                                                 "and a guess could change the result. The run ends after this.",
+     "input_schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}},
 ]
 
 
@@ -41,8 +44,8 @@ class RunReport:
     baseline: CheckResult
     files_changed: list[str]
     checks: list[CheckResult]
-    status: str  # "verified" | "not verified" | "no changes"
-    stopped: str  # "model finished" | "step limit" | "repair limit"
+    status: str  # "verified" | "not verified" | "no changes" | "needs clarification"
+    stopped: str  # "model finished" | "step limit" | "repair limit" | "needs clarification"
     final_text: str
     refused_edits: int
 
@@ -69,6 +72,7 @@ class Agent:
         self.check_current = False  # the latest check run passed
         self.failed_after_edit = 0
         self.refused_edits = 0
+        self.clarification = None  # question the model asked; ends the run
 
     @property
     def repairs_exhausted(self) -> bool:
@@ -103,12 +107,18 @@ class Agent:
                 results.append({"type": "tool_result", "tool_use_id": use.get("id"),
                                 "content": content, "is_error": is_error})
             messages.append({"role": "user", "content": results})
+            if self.clarification is not None:
+                stopped, final = "needs clarification", self.clarification
+                self.log(f"[stop] asked the user: {self.clarification}")
+                break
             if self.repairs_exhausted:
                 stopped = "repair limit"
                 self.log("[stop] repair limit reached; no further edits")
                 break
 
-        if not self.edited:
+        if self.clarification is not None and not self.edited:
+            status = "needs clarification"
+        elif not self.edited:
             status = "no changes"
         else:
             status = "verified" if self.check_current else "not verified"
@@ -143,6 +153,12 @@ class Agent:
                 self.edited = True
                 self.check_current = False
                 return out, False
+            if name == "ask_clarification":
+                question = str(args.get("question") or "").strip()
+                if not question:
+                    raise ToolError("question must not be empty")
+                self.clarification = question
+                return "question recorded; the run stops here", False
             if name == "run_check":
                 res = self.ws.run_check()
                 self.check_current = res.passed

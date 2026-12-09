@@ -26,6 +26,19 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(is_error)
         self.assertFalse(os.path.exists(os.path.join(root, "new.txt")))
 
+    def test_ambiguous_task_stops_with_a_clarification_question(self):
+        # R4: when the task is ambiguous the agent asks instead of guessing; it edits nothing and stops.
+        root = make_repo()
+        model = ScriptedModel([
+            call("ask_clarification", "q", question="Should the new helper go in utils.py or strings.py?"),
+            text("never reached"),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), model, log=lambda *_: None).run("add a helper")
+        self.assertEqual(report.stopped, "needs clarification")
+        self.assertEqual(report.status, "needs clarification")
+        self.assertEqual(report.files_changed, [])
+        self.assertIn("utils.py or strings.py", report.final_text)
+
     def test_repair_limit_stops_the_loop(self):
         root = make_repo()
         fail = [PY, "-c", "raise SystemExit(1)"]

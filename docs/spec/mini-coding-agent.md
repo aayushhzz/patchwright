@@ -112,7 +112,7 @@ Each criterion is testable. "Covered" means a test exists; "gap" means no test o
 | R1 | Inspect repo (§3A) | `list_files` and `read_file` work; README, tests and repo instructions are read when present; no hard-coded file paths | Likely covered; confirm by test |
 | R2 | Detect language, test command, relevant files (§3A) | Test command auto-detected for npm, unittest and pytest; `--check` overrides it | pytest detection added in SPEC-004; confirm others |
 | R3 | Plan before editing (§3B) | Edit tools refused before `submit_plan` succeeds | Covered (README/ARCHITECTURE say so) |
-| R4 | Ambiguity handling (§3B) | If the task is ambiguous, the plan states the assumption or the run stops with a clarification question in the report | Gap: no test found for it |
+| R4 | Ambiguity handling (§3B) | If the task is ambiguous, the plan states the assumption or the run stops with a clarification question in the report | Covered: `ask_clarification` ends the run with status "needs clarification" and no edits (test_ambiguous_task_stops_with_a_clarification_question) |
 | R5 | Tools for read, search, edit/write, run check (§3C, §4) | All seven tools in §5 exist and return captured results | Covered |
 | R6 | Focused change (§3C) | Edits touch only files relevant to the task; no unrelated edits | Gap: not enforced; only reviewed by the human |
 | R7 | Readable execution log (§3C) | `--log` writes each action, tool result and check output | SPEC-001 |
