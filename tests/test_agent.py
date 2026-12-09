@@ -119,6 +119,30 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(root, "big.txt")))
         self.assertEqual(report.files_changed, [])
 
+    def test_focused_edit_guards(self):
+        # SPEC-010 (R6): an unread existing file is not edited, and a run past the line budget stops.
+        root = make_repo()
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Change notes."),
+            call("edit_file", "e", path="notes.txt", old="original", new="changed"),
+            text("done"),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), model, log=lambda *_: None).run("change notes")
+        self.assertEqual(report.files_changed, [])
+        with open(os.path.join(root, "notes.txt")) as f:
+            self.assertEqual(f.read(), "original\n")
+
+        root = make_repo()
+        big = "".join(f"line {i}\n" for i in range(1100))
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Write a big file."),
+            call("write_file", "w", path="big.txt", content=big),
+            text("never reached"),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), model, log=lambda *_: None).run("big change")
+        self.assertEqual(report.stopped, "diff limit")
+        self.assertFalse(os.path.exists(os.path.join(root, "big.txt")))
+
     def test_repair_limit_stops_the_loop(self):
         root = make_repo()
         fail = [PY, "-c", "raise SystemExit(1)"]
