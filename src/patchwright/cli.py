@@ -117,7 +117,12 @@ def main(argv: list[str] | None = None, model=None) -> int:
 
     try:
         log(f"Working in {root}; {len(preexisting)} pre-existing changed path(s) will be protected.")
-        ws = Workspace(root, check, preexisting_dirty=preexisting)
+        protected = set()
+        if args.log:
+            log_full = os.path.realpath(args.log)
+            if os.path.commonpath([root, log_full]) == root:
+                protected.add(os.path.relpath(log_full, root).replace(os.sep, "/"))
+        ws = Workspace(root, check, preexisting_dirty=preexisting, protected=protected)
         agent = Agent(ws, model, max_steps=args.max_steps, max_repairs=args.max_repairs, log=log)
         report = agent.run(args.task)
         log("")

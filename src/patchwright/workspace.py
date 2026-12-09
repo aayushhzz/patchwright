@@ -70,6 +70,7 @@ class Workspace:
     root: str
     check_command: list[str]
     preexisting_dirty: set[str] = field(default_factory=set)
+    protected: set[str] = field(default_factory=set)  # repo-relative paths the agent may not write (the --log file)
     checks: list[CheckResult] = field(default_factory=list)
     changed: set[str] = field(default_factory=set)
 
@@ -132,6 +133,8 @@ class Workspace:
         rel = self.rel(full)
         if rel == ".git" or rel.startswith(".git/"):
             raise ToolError("the .git directory is not writable")
+        if rel in self.protected:
+            raise ToolError(f"{rel} is the execution log; the agent may not edit it")
         if rel in self.preexisting_dirty:
             raise ToolError(f"{rel} had uncommitted changes before this run; refusing to overwrite them")
         return rel
