@@ -41,13 +41,15 @@ Exit code 0 means verified (last check after the final edit passed). Any other r
 No sandbox around the check command, a single check command, substring search only, and the model
 can still make a wrong fix that passes the tests. Review the diff before you commit.
 
-## Submission Artifacts
-- Architecture, trade-offs, limitations & AI assistance: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Agent instruction files commentary (`AGENTS.md`, `specs/`, `evals/`, `harness/`): [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)
-- Redacted coding agent chat transcript: [docs/agent-transcript.md](docs/agent-transcript.md)
-- Live sample execution log: [docs/sample-execution.log](docs/sample-execution.log)
-- Separate starter-repo patch: [docs/starter-app-divide.patch](docs/starter-app-divide.patch)
-- From-scratch local setup & server launcher: [setup.sh](setup.sh) (`bash setup.sh`)
+## Submission Docs & Artifacts
+- **Architecture, trade-offs, limitations, improvements & AI disclosure:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Requirements & UI specification:** [docs/spec/mini-coding-agent.md](docs/spec/mini-coding-agent.md) and [specs/](specs/) (`22/22` specs passing)
+- **Agent instruction files & commentary:** [AGENTS.md](AGENTS.md), [harness/contract.md](harness/contract.md), and [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)
+- **Redacted coding agent chat transcripts (GitHub Gists by purpose):** [docs/agent-transcript.md](docs/agent-transcript.md)
+- **Live sample execution log:** [docs/sample-execution.log](docs/sample-execution.log)
+- **Separate starter-repo patch:** [docs/starter-app-divide.patch](docs/starter-app-divide.patch)
+- **Evaluation & E2E test runner:** [evals/runner.py](evals/runner.py)
+- **From-scratch local setup & server launcher:** [setup.sh](setup.sh) (`bash setup.sh`)
 
 ## Harness & Checks
 Run `bash harness/checks.sh` for the unit test and compile gates. See `AGENTS.md` and `harness/contract.md`.
