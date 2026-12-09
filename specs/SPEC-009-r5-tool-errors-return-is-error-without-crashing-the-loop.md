@@ -1,4 +1,4 @@
-# SPEC-010: R5 tool errors return is_error without crashing the loop
+# SPEC-009: R5 tool errors return is_error without crashing the loop
 
 status: open
 source: Assignment 3.C and 4: explicit tools return captured results and recoverable errors

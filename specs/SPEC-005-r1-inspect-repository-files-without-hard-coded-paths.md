@@ -1,6 +1,6 @@
-# SPEC-006: R1 inspect repository files without hard-coded paths
+# SPEC-005: R1 inspect repository files without hard-coded paths
 
-status: open
+status: done
 source: Assignment 3.A: inspect repository structure, source files, tests, README, and instructions
 test: tests/test_workspace.py::WorkspaceTests.test_inspect_lists_searches_and_reads_repo
 run: PYTHONPATH=src:tests python3 -m unittest test_workspace.WorkspaceTests.test_inspect_lists_searches_and_reads_repo

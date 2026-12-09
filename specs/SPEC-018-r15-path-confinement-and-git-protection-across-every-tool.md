@@ -1,4 +1,4 @@
-# SPEC-019: R15 path confinement and git protection across every tool
+# SPEC-018: R15 path confinement and git protection across every tool
 
 status: open
 source: Assignment 5: operate only inside the target repository; reject symlink escapes and .git writes

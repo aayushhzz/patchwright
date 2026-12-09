@@ -1,4 +1,4 @@
-# SPEC-011: R6 enforce focused edits via read-before-edit and line budget
+# SPEC-010: R6 enforce focused edits via read-before-edit and line budget
 
 status: open
 source: Assignment 3.C: make focused, minimal edits relevant to the task

@@ -1,4 +1,4 @@
-# SPEC-012: R7 execution log creates parent dirs and captures baseline output
+# SPEC-011: R7 execution log creates parent dirs and captures baseline output
 
 status: open
 source: Assignment 3.C and 3.E: readable execution log showing task, plan, tool actions, test output, and summary

@@ -1,4 +1,4 @@
-# SPEC-021: OPT-1 local Ollama adapter fallback handles errors cleanly
+# SPEC-020: OPT-1 local Ollama adapter fallback handles errors cleanly
 
 status: open
 source: docs/spec/mini-coding-agent.md Assumption 9

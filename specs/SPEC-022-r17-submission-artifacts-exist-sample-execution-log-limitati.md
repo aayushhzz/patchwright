@@ -1,4 +1,4 @@
-# SPEC-005: R17 submission artifacts exist: sample execution log, limitation note, separate starter-repo patch
+# SPEC-022: R17 submission artifacts exist: sample execution log, limitation note, separate starter-repo patch
 
 status: open
 source: Assignment 7: What to submit

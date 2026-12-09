@@ -1,4 +1,4 @@
-# SPEC-017: R13 pre-existing dirty files protected across subdirs renames and case
+# SPEC-016: R13 pre-existing dirty files protected across subdirs renames and case
 
 status: open
 source: Assignment 5: preserve uncommitted user changes
