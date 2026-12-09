@@ -27,9 +27,17 @@
   .state-running, .state-queued { color: var(--fg); }
   .state-finished { color: var(--muted); }
   .state-error { color: var(--bad); border-color: var(--bad); }
-  .ev { font-family: ui-monospace, monospace; white-space: pre-wrap; }
-  .ev-plan, .ev-check { color: var(--ok); }
-  .ev-stop, .ev-error { color: var(--bad); }
+  .state-paused { color: #b54708; border-color: #b54708; }
+  #events { display: grid; gap: 8px; margin-top: 10px; }
+  .ev { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 6px; padding: 8px 10px; background: rgba(127,127,127,.04); }
+  .ev-head { display: flex; gap: 8px; align-items: baseline; font-family: ui-monospace, monospace; font-size: 13px; word-break: break-word; }
+  .ev-tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; background: rgba(127,127,127,.14); flex-shrink: 0; }
+  .ev-body { margin: 6px 0 0; padding: 8px; border-radius: 4px; background: rgba(127,127,127,.08); font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; max-height: 200px; overflow: auto; }
+  .ev-plan, .ev-human { border-left-color: #2563eb; }
+  .ev-baseline, .ev-check, .ev-model { border-left-color: var(--ok); }
+  .ev-pause, .ev-permission { border-left-color: #d97706; }
+  .ev-stop, .ev-error { border-left-color: var(--bad); }
+  .ev-stop .ev-head, .ev-error .ev-head { color: var(--bad); }
   .shots { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0; }
   .shots figure { margin: 0; min-width: 160px; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
   .shots figcaption { font-size: 12px; color: var(--muted); }
@@ -174,14 +182,40 @@
       shots.appendChild(fig);
     }
     if (shots.children.length) d.appendChild(shots);
-    // Structured event feed from the captured log, one line per event.
-    const feed = document.createElement("div");
+    // Structured event feed: group each [tag] line with its following output lines into one clean card.
+    const feed = document.getElementById("events") || document.createElement("div");
     feed.id = "events";
+    feed.textContent = "";
+    const groups = [];
     for (const line of (r.log || "(no log yet)").split("\n")) {
-      const kind = (line.match(/^\[(\w+)\]/) || [])[1] || "";
+      const m = line.match(/^\[(\w+)\]\s*(.*)$/);
+      if (m) {
+        groups.push({ kind: m[1], head: m[2], body: [] });
+      } else if (groups.length) {
+        groups[groups.length - 1].body.push(line);
+      } else if (line.trim()) {
+        groups.push({ kind: "info", head: line, body: [] });
+      }
+    }
+    for (const g of groups) {
       const ev = document.createElement("div");
-      ev.className = "ev" + (kind ? " ev-" + kind : "");
-      ev.textContent = line;
+      ev.className = "ev" + (g.kind ? " ev-" + g.kind : "");
+      const hdr = document.createElement("div");
+      hdr.className = "ev-head";
+      const tag = document.createElement("span");
+      tag.className = "ev-tag";
+      tag.textContent = g.kind;
+      const txt = document.createElement("span");
+      txt.textContent = g.head;
+      hdr.append(tag, txt);
+      ev.appendChild(hdr);
+      const bodyText = g.body.join("\n").replace(/^\n+|\n+$/g, "");
+      if (bodyText) {
+        const pre = document.createElement("pre");
+        pre.className = "ev-body";
+        pre.textContent = bodyText;
+        ev.appendChild(pre);
+      }
       feed.appendChild(ev);
     }
     d.appendChild(feed);
