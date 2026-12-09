@@ -25,6 +25,36 @@ class CliTests(unittest.TestCase):
         self.assertIn("Nothing to change.", text)
         self.assertIn("## Patchwright run", text)
 
+    def test_log_creates_parent_dirs_and_records_baseline_output(self):
+        # SPEC-011 (R7): --log creates missing parent dirs and the baseline check output is logged.
+        root = make_repo()
+        log = os.path.join(tempfile.mkdtemp(), "nested", "deeper", "run.log")
+        check = f"{PY} -c \"print('BASELINE-OUTPUT-MARK')\""
+        model = ScriptedModel([[{"type": "text", "text": "Nothing to change."}]])
+        code = main([root, "say nothing", "--check", check, "--log", log], model=model)
+        self.assertEqual(code, 1)
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("BASELINE-OUTPUT-MARK", text)
+
+    def test_agent_cannot_overwrite_log_inside_repo(self):
+        # SPEC-011 (R7): a --log file placed inside the repo is protected from agent edits.
+        root = make_repo()
+        log = os.path.join(root, "logs", "run.log")
+        model = ScriptedModel([
+            [{"type": "tool_use", "id": "p", "name": "submit_plan", "input": {"plan": "overwrite the log"}}],
+            [{"type": "tool_use", "id": "r", "name": "read_file", "input": {"path": "logs/run.log"}}],
+            [{"type": "tool_use", "id": "w", "name": "write_file",
+              "input": {"path": "logs/run.log", "content": "AGENT-OVERWRITE\n"}}],
+            [{"type": "text", "text": "done"}],
+        ])
+        code = main([root, "overwrite log", "--check", f"{PY} -c pass", "--log", log], model=model)
+        self.assertEqual(code, 1)
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("Working in"))  # the log was not replaced by the agent's content
+        self.assertIn("the agent may not edit it", text)  # the refusal is reported as an error result
+
     def test_report_labels_failures(self):
         out = render(RunReport("t", CheckResult("c", 1, ""), [], [CheckResult("c", 1, "")],
                                "not verified", "repair limit", "", 0))
