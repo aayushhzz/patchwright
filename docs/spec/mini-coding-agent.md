@@ -10,7 +10,19 @@ Status: DRAFT, awaiting human review. No plan, tasks or implementation changes b
 3. "Ask for clarification" means the agent stops before editing and reports the open question in its output and log. It does not wait for interactive input.
 4. "Keep usage modest" is met by the loop bounds (max steps, max repairs). No token or cost budget is enforced.
 5. Only the three existing check commands are in play: the configured `--check` command or an auto-detected one (npm test, unittest, or pytest). No linter or type-checker is required.
-6. The graphical interface is out of scope. The CLI is the only interface.
+6. The agent itself is still the hand-written loop: no headless Claude Code or other off-the-shelf coding CLI does the coding work (assignment §10).
+7. An orchestration UI sits on top of the agent. It starts, watches and compares runs. It is not graded as the agent, and it is optional under the assignment (§4). It lives under `src/patchwright/ui/` because `src/**` is the only allowed write path for code.
+8. The UI runs a local web server bound to 127.0.0.1. It uses the standard library only (no new dependency), with a page that polls a JSON API.
+9. Model backend: when `ANTHROPIC_API_KEY` is set, the agent uses the Anthropic adapter. When it is not set, the agent uses a local Ollama adapter (`http://127.0.0.1:11434`, Ollama `/api/chat` with tools). The adapter converts Ollama's replies to the same content-block shape `respond()` returns today, so the loop does not change. The Ollama model name comes from `--model` or `PATCHWRIGHT_MODEL`; its default is a tool-capable model the user has pulled (name to confirm). No key is read or logged in either case. Offline tests keep using `ScriptedModel`.
+
+## 12. Orchestration UI (proposed, not yet approved)
+
+- Start a run: choose a repo path, type a task, optional `--check` and model. The UI calls the same `Agent` code as the CLI.
+- Run queue: several runs at once, each with its own repo path and log. Refuse to start two runs on the same repo at once.
+- Live view: plan, tool calls, check output and status, updated by polling the run's execution log.
+- Compare: show two finished runs side by side (status, files changed, checks).
+- Runs are local and not persisted beyond their log files. No accounts, no hosted service (assignment §6).
+- Success criteria: the UI starts a run, shows its log within 5 seconds of a change, and never shows a "verified" status that the log does not contain.
 
 ## 1. Objective
 

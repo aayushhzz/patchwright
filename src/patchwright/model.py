@@ -22,6 +22,89 @@ class AnthropicModel:
         return blocks
 
 
+OLLAMA_HOST = "http://127.0.0.1:11434"
+OLLAMA_DEFAULT_MODEL = "qwen2.5-coder"
+
+
+def _post_json(url: str, payload: dict) -> dict:
+    """POST JSON to a local Ollama server (standard library only)."""
+    import json
+    import urllib.request
+
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as resp:  # local server only; host is fixed to 127.0.0.1
+        return json.loads(resp.read().decode())
+
+
+class OllamaModel:
+    """Local model via Ollama's /api/chat. Converts to and from the Anthropic-style blocks the loop uses."""
+
+    def __init__(self, model: str, host: str = OLLAMA_HOST, post=_post_json):
+        self.model = model
+        self.url = host.rstrip("/") + "/api/chat"
+        self.post = post
+        self.calls = 0
+
+    def respond(self, system: str, messages: list, tools: list) -> list[dict]:
+        payload = {
+            "model": self.model,
+            "stream": False,
+            "messages": [{"role": "system", "content": system}] + self._convert(messages),
+            "tools": [{"type": "function", "function": {
+                "name": t["name"], "description": t.get("description", ""), "parameters": t["input_schema"]}}
+                for t in tools],
+        }
+        reply = self.post(self.url, payload).get("message", {})
+        blocks = []
+        if reply.get("content"):
+            blocks.append({"type": "text", "text": reply["content"]})
+        for call in reply.get("tool_calls") or []:
+            fn = call.get("function", {})
+            self.calls += 1
+            blocks.append({"type": "tool_use", "id": f"ollama_{self.calls}", "name": fn.get("name", ""),
+                           "input": fn.get("arguments") or {}})
+        return blocks
+
+    @staticmethod
+    def _convert(messages: list) -> list[dict]:
+        names: dict[str, str] = {}  # tool_use id -> tool name, so results can name their tool
+        out = []
+        for msg in messages:
+            content = msg["content"]
+            if isinstance(content, str):
+                out.append({"role": msg["role"], "content": content})
+                continue
+            if msg["role"] == "assistant":
+                text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
+                calls = []
+                for b in content:
+                    if b.get("type") == "tool_use":
+                        names[b["id"]] = b["name"]
+                        calls.append({"function": {"name": b["name"], "arguments": b.get("input") or {}}})
+                entry = {"role": "assistant", "content": text}
+                if calls:
+                    entry["tool_calls"] = calls
+                out.append(entry)
+            else:
+                for b in content:
+                    if b.get("type") == "tool_result":
+                        out.append({"role": "tool", "content": b.get("content", ""),
+                                    "tool_name": names.get(b.get("tool_use_id"), "")})
+        return out
+
+
+def make_model(model: str, env=None):
+    """Anthropic when ANTHROPIC_API_KEY is set; otherwise a local Ollama model."""
+    import os
+
+    env = os.environ if env is None else env
+    if env.get("ANTHROPIC_API_KEY"):
+        return AnthropicModel(model)
+    # A Claude model name means "no Ollama model chosen"; use the Ollama default instead.
+    name = OLLAMA_DEFAULT_MODEL if not model or model.startswith("claude-") else model
+    return OllamaModel(name)
+
+
 class ScriptedModel:
     """Test double that replays canned turns (each turn is a list of content blocks)."""
 

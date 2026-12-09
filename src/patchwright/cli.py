@@ -90,12 +90,9 @@ def main(argv: list[str] | None = None, model=None) -> int:
         print("patchwright: could not detect a check command; pass --check", file=sys.stderr)
         return 2
     if model is None:
-        if not os.environ.get("ANTHROPIC_API_KEY"):
-            print("patchwright: set ANTHROPIC_API_KEY for live runs", file=sys.stderr)
-            return 2
-        from .model import AnthropicModel
+        from .model import make_model
 
-        model = AnthropicModel(args.model)
+        model = make_model(args.model)  # Anthropic when ANTHROPIC_API_KEY is set, else local Ollama
 
     log_file = open(args.log, "w", encoding="utf-8") if args.log else None
 
