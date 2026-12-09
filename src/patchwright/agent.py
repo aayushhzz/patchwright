@@ -183,6 +183,7 @@ class Agent:
                 if not plan:
                     raise ToolError("plan must not be empty")
                 self.plan_submitted = True
+                self.log(f"[plan] {' '.join(plan.split())}")
                 return "plan recorded; editing is now allowed", False
             if name in ("edit_file", "write_file"):
                 if not self.plan_submitted:

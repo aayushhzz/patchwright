@@ -75,6 +75,10 @@ class RunManager:
     def get(self, run_id: str) -> dict:
         with self.lock:
             info = dict(self.runs[run_id])
+            # Overview thread cards come from the captured [plan] events, one card per submitted plan.
+            plans = [line[len("[plan] "):] for line in info["log"] if line.startswith("[plan] ")]
+            info["threads"] = [{"id": f"t{i}", "title": " ".join(p.split()[:8]), "goal": p, "tasks": []}
+                               for i, p in enumerate(plans[:6], 1)]
             info["log"] = "\n".join(info["log"])
             return info
 
