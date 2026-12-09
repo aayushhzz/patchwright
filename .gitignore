@@ -1,0 +1,7 @@
+__pycache__/
+*.egg-info/
+.venv/
+.claude/settings.local.json
+examples/
+.env
+evals/history.jsonl

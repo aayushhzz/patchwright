@@ -1,0 +1,91 @@
+"""Command-line entry point: patchwright <repo> "<task>"."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import sys
+
+from .agent import Agent, RunReport
+from .workspace import Workspace, dirty_paths
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
+
+
+def detect_check(root: str) -> list[str] | None:
+    """Pick a check command from repo files. Returns None when nothing is recognised."""
+    if os.path.isfile(os.path.join(root, "package.json")):
+        try:
+            with open(os.path.join(root, "package.json"), encoding="utf-8") as f:
+                if "test" in (json.load(f).get("scripts") or {}):
+                    return ["npm", "test", "--silent"]
+        except (OSError, ValueError):
+            pass
+    if os.path.isdir(os.path.join(root, "tests")):
+        return ["python3", "-m", "unittest", "discover", "-s", "tests", "-q"]
+    return None
+
+
+def render(report: RunReport) -> str:
+    def mark(res) -> str:
+        return "PASS" if res.passed else "FAIL"
+
+    lines = [
+        "## Patchwright run",
+        f"Task: {report.task}",
+        f"Status: **{report.status}**",
+        f"Stopped: {report.stopped}",
+        "",
+        "### Files changed",
+        *([f"- {p}" for p in report.files_changed] or ["- none"]),
+        "",
+        "### Checks",
+        f"- baseline before edits: `{report.baseline.command}` exit {report.baseline.exit_code} ({mark(report.baseline)})",
+        *[f"- `{c.command}`: exit {c.exit_code} ({mark(c)})" for c in report.checks],
+        "",
+        "### Agent summary",
+        report.final_text or "(no summary: the run stopped before the model finished)",
+        "",
+        f"Refused edits after repair limit: {report.refused_edits}",
+    ]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="patchwright", description="Mini coding agent for one Git repository.")
+    parser.add_argument("repo", help="path to the Git repository to work on")
+    parser.add_argument("task", help="natural-language change request")
+    parser.add_argument("--check", help="check command, e.g. 'python3 -m unittest discover -s tests -q' "
+                                        "(auto-detected when omitted)")
+    parser.add_argument("--model", default=os.environ.get("PATCHWRIGHT_MODEL", DEFAULT_MODEL))
+    parser.add_argument("--max-steps", type=int, default=30)
+    parser.add_argument("--max-repairs", type=int, default=2)
+    args = parser.parse_args(argv)
+
+    root = os.path.realpath(args.repo)
+    if not os.path.isdir(root):
+        print(f"patchwright: not a directory: {args.repo}", file=sys.stderr)
+        return 2
+    try:
+        preexisting = dirty_paths(root)
+    except RuntimeError as e:
+        print(f"patchwright: {e}", file=sys.stderr)
+        return 2
+    check = shlex.split(args.check) if args.check else detect_check(root)
+    if not check:
+        print("patchwright: could not detect a check command; pass --check", file=sys.stderr)
+        return 2
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("patchwright: set ANTHROPIC_API_KEY for live runs", file=sys.stderr)
+        return 2
+
+    from .model import AnthropicModel
+
+    print(f"Working in {root}; {len(preexisting)} pre-existing changed path(s) will be protected.")
+    ws = Workspace(root, check, preexisting_dirty=preexisting)
+    agent = Agent(ws, AnthropicModel(args.model), max_steps=args.max_steps, max_repairs=args.max_repairs)
+    report = agent.run(args.task)
+    print()
+    print(render(report))
+    return 0 if report.status == "verified" else 1

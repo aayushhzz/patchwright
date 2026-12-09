@@ -1,0 +1,154 @@
+"""The tool-calling loop: plan, edit, check, repair (bounded), then report from captured results."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from .workspace import CheckResult, ToolError, Workspace
+
+SYSTEM_PROMPT = """You are Patchwright, a coding agent working inside one Git repository.
+Workflow: 1) inspect with list_files, search and read_file; 2) call submit_plan before any edit;
+3) make the smallest change that addresses the task with edit_file (or write_file for new files);
+4) call run_check and read its output; 5) if it fails, repair it; 6) finish with a short text summary:
+files changed, checks run and their results, assumptions, and limitations.
+Rules: stay inside the repository. Never claim a check passed unless run_check reported it.
+Do not touch files that already had uncommitted changes before the run."""
+
+TOOLS = [
+    {"name": "list_files", "description": "List repository files, optionally filtered by a glob such as 'src/*.py'.",
+     "input_schema": {"type": "object", "properties": {"pattern": {"type": "string"}}}},
+    {"name": "search", "description": "Find lines containing this plain, case-sensitive text.",
+     "input_schema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "read_file", "description": "Read a UTF-8 text file by repository-relative path.",
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    {"name": "submit_plan", "description": "Record your plan. Required before edit_file or write_file.",
+     "input_schema": {"type": "object", "properties": {"plan": {"type": "string"}}, "required": ["plan"]}},
+    {"name": "edit_file", "description": "Replace one exact occurrence of 'old' with 'new'. 'old' must match exactly once.",
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "old": {"type": "string"},
+                                                       "new": {"type": "string"}},
+                      "required": ["path", "old", "new"]}},
+    {"name": "write_file", "description": "Create a file or fully replace one. Prefer edit_file for existing files.",
+     "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                      "required": ["path", "content"]}},
+    {"name": "run_check", "description": "Run the repository's check command; returns exit code and output.",
+     "input_schema": {"type": "object", "properties": {}}},
+]
+
+
+@dataclass
+class RunReport:
+    task: str
+    baseline: CheckResult
+    files_changed: list[str]
+    checks: list[CheckResult]
+    status: str  # "verified" | "not verified" | "no changes"
+    stopped: str  # "model finished" | "step limit" | "repair limit"
+    final_text: str
+    refused_edits: int
+
+
+def _short(value, limit: int = 200) -> str:
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def _indent(text: str, limit: int = 1500) -> str:
+    text = text if len(text) <= limit else text[:limit] + "\n... (log truncated)"
+    return "\n".join("    " + line for line in text.splitlines()) or "    (empty)"
+
+
+class Agent:
+    def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print):
+        self.ws = workspace
+        self.model = model
+        self.max_steps = max_steps
+        self.max_repairs = max_repairs
+        self.log = log
+        self.plan_submitted = False
+        self.edited = False
+        self.check_current = False  # the latest check run passed
+        self.failed_after_edit = 0
+        self.refused_edits = 0
+
+    @property
+    def repairs_exhausted(self) -> bool:
+        # The first failure after an edit is the original attempt; each later failure uses a repair.
+        return self.failed_after_edit > self.max_repairs
+
+    def run(self, task: str) -> RunReport:
+        baseline = self.ws.run_check()
+        self.log(f"[baseline] `{baseline.command}` -> exit {baseline.exit_code}")
+        messages = [{"role": "user", "content": (
+            f"Task: {task}\nRepository: {self.ws.root}\n"
+            f"Baseline check before any edit: exit {baseline.exit_code} "
+            f"({'PASS' if baseline.passed else 'FAIL'}). Failures present before your edits were not caused by you."
+        )}]
+        stopped, final = "step limit", ""
+        for _ in range(self.max_steps):
+            blocks = self.model.respond(SYSTEM_PROMPT, messages, TOOLS)
+            messages.append({"role": "assistant", "content": blocks})
+            for block in blocks:
+                if block.get("type") == "text" and block.get("text", "").strip():
+                    self.log(f"[model] {block['text'].strip()}")
+            uses = [b for b in blocks if b.get("type") == "tool_use"]
+            if not uses:
+                final = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+                stopped = "model finished"
+                break
+            results = []
+            for use in uses:
+                content, is_error = self._dispatch(use.get("name", ""), use.get("input") or {})
+                self.log(f"[tool] {use.get('name')} {_short(use.get('input'))} -> {'ERROR' if is_error else 'ok'}\n"
+                         f"{_indent(content)}")
+                results.append({"type": "tool_result", "tool_use_id": use.get("id"),
+                                "content": content, "is_error": is_error})
+            messages.append({"role": "user", "content": results})
+            if self.repairs_exhausted:
+                stopped = "repair limit"
+                self.log("[stop] repair limit reached; no further edits")
+                break
+
+        if not self.edited:
+            status = "no changes"
+        else:
+            status = "verified" if self.check_current else "not verified"
+        # ws.checks[0] is the baseline, which the report shows separately
+        return RunReport(task, baseline, sorted(self.ws.changed), list(self.ws.checks[1:]),
+                         status, stopped, final, self.refused_edits)
+
+    def _dispatch(self, name: str, args: dict) -> tuple[str, bool]:
+        try:
+            if name == "list_files":
+                return self.ws.list_files(str(args.get("pattern") or "*")), False
+            if name == "search":
+                return self.ws.search(str(args.get("text") or "")), False
+            if name == "read_file":
+                return self.ws.read_file(str(args.get("path") or "")), False
+            if name == "submit_plan":
+                plan = str(args.get("plan") or "").strip()
+                if not plan:
+                    raise ToolError("plan must not be empty")
+                self.plan_submitted = True
+                return "plan recorded; editing is now allowed", False
+            if name in ("edit_file", "write_file"):
+                if not self.plan_submitted:
+                    raise ToolError("call submit_plan before editing")
+                if self.repairs_exhausted:
+                    self.refused_edits += 1
+                    raise ToolError("repair limit reached; no more edits")
+                if name == "edit_file":
+                    out = self.ws.edit_file(args["path"], args["old"], args["new"])
+                else:
+                    out = self.ws.write_file(args["path"], args["content"])
+                self.edited = True
+                self.check_current = False
+                return out, False
+            if name == "run_check":
+                res = self.ws.run_check()
+                self.check_current = res.passed
+                if self.edited and not res.passed:
+                    self.failed_after_edit += 1
+                return f"exit {res.exit_code} ({'PASS' if res.passed else 'FAIL'})\n{res.output}", False
+            raise ToolError(f"unknown tool: {name}")
+        except (ToolError, KeyError, TypeError, OSError) as e:
+            return f"ERROR: {e}", True

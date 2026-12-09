@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 checks/stop_gate.py",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
