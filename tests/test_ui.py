@@ -38,6 +38,13 @@ def talking_model(_name):
     return ScriptedModel([call("submit_plan", "p", plan="Nothing to do."), text("No change needed.")])
 
 
+def threaded_model(_name):
+    threads = [{"title": "Notes outcome", "goal": "notes.txt holds new"},
+               {"title": "Check outcome", "goal": "the check passes"}]
+    return ScriptedModel([call("submit_plan", "p", plan="Change notes.txt to new.", threads=threads),
+                          text("No edit needed for this check.")])
+
+
 class BlockingModel:
     """Waits until released, so a run stays 'running' while the test makes another request."""
 
@@ -94,6 +101,24 @@ class RunManagerTests(unittest.TestCase):
             release.set()
         wait_until_done(manager, first)
 
+    def test_threads_come_from_plan_json_not_the_log(self):
+        root = make_repo()
+        manager = RunManager(self.runs_dir, model_factory=threaded_model)
+        run_id = manager.start(root, "make notes say new", [PY, "-c", "pass"])
+        wait_until_done(manager, run_id)
+        with open(os.path.join(self.runs_dir, run_id, "plan.json"), encoding="utf-8") as f:
+            plan = json.load(f)
+        self.assertEqual(plan["goal"]["line"], "make notes say new")
+        self.assertEqual(manager.get(run_id)["threads"], plan["threads"])
+        self.assertEqual([t["title"] for t in plan["threads"]], ["Notes outcome", "Check outcome"])
+
+        # The served threads follow the file, not the captured [plan] log line.
+        plan["threads"] = [{"id": "t1", "title": "From file", "goal": "only in plan.json", "tasks": []}]
+        with open(os.path.join(self.runs_dir, run_id, "plan.json"), "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+        self.assertEqual(manager.get(run_id)["threads"][0]["title"], "From file")
+        self.assertNotIn("only in plan.json", manager.get(run_id)["log"])
+
     def test_compare_returns_both_runs(self):
         root_a, root_b = make_repo(), make_repo()
         manager = RunManager(self.runs_dir, model_factory=fixing_model)
@@ -131,6 +156,69 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(json.load(urllib.request.urlopen(base + "/api/runs"))[0]["id"], run_id)
         with urllib.request.urlopen(base + "/") as page:
             self.assertIn(b"Patchwright", page.read())
+
+    def test_ui_contract_queue_live_log_and_compare(self):
+        release = threading.Event()
+        root_slow, root_ok, root_bad = make_repo(), make_repo(), make_repo()
+
+        def factory(name):
+            return BlockingModel(release) if name == "slow" else fixing_model(name)
+
+        manager = RunManager(tempfile.mkdtemp(prefix="pw-runs-"), model_factory=factory)
+        server = make_server(manager, port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+
+        def post(repo, task, check, model=""):
+            body = json.dumps({"repo": repo, "task": task, "check": check, "model": model}).encode()
+            req = urllib.request.Request(base + "/api/runs", data=body, headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req) as res:
+                    return res.status, json.load(res)
+            except urllib.error.HTTPError as e:
+                return e.code, json.load(e)
+
+        good_check = f"{PY} -c \"import sys; sys.exit(0 if open('notes.txt').read().strip()=='new' else 1)\""
+
+        # Queue: a second run on the same repo is refused with 409 while the first is running.
+        code, slow = post(root_slow, "slow task", f"{PY} -c pass", model="slow")
+        self.assertEqual(code, 201)
+        code, body = post(root_slow, "another task", f"{PY} -c pass")
+        self.assertEqual(code, 409)
+        self.assertIn("already in progress", body["error"])
+        release.set()
+        wait_until_done(manager, slow["id"])
+
+        # Live log and honest status: a passing check gives verified, a failing check does not.
+        code, ok = post(root_ok, "make notes say new", good_check)
+        self.assertEqual(code, 201)
+        wait_until_done(manager, ok["id"])
+        code, bad = post(root_bad, "make notes say new", f"{PY} -c 'import sys; sys.exit(1)'")
+        self.assertEqual(code, 201)
+        wait_until_done(manager, bad["id"])
+        info_ok = json.load(urllib.request.urlopen(f"{base}/api/runs/{ok['id']}"))
+        info_bad = json.load(urllib.request.urlopen(f"{base}/api/runs/{bad['id']}"))
+        self.assertEqual(info_ok["status"], "verified")
+        self.assertNotEqual(info_bad["status"], "verified")
+        self.assertIn("[plan] Change notes.txt to new.", info_ok["log"])
+        self.assertEqual(info_ok["threads"][0]["goal"], "Change notes.txt to new.")
+        self.assertLessEqual(len(info_ok["threads"]), 6)
+        self.assertEqual(info_ok["checks"][0]["passed"], True)
+
+        # Compare: both sides carry goal, status, files, checks and stop reason.
+        pair = json.load(urllib.request.urlopen(f"{base}/api/compare?a={ok['id']}&b={bad['id']}"))
+        for side in ("a", "b"):
+            for key in ("task", "status", "files_changed", "checks", "stopped"):
+                self.assertIn(key, pair[side])
+
+        # Overview, queue, event board, screenshot strip, compare view and light/dark themes are served.
+        page = urllib.request.urlopen(base + "/").read().decode()
+        for marker in ("goal-banner", "thread-card", "state-pill", "event-board", "Screenshot:",
+                       "compare-view", "Overview", "prefers-color-scheme: dark", "Checks"):
+            self.assertIn(marker, page)
+        self.assertRegex(page, r"setInterval\(.*,\s*2000\)")
 
 
 if __name__ == "__main__":

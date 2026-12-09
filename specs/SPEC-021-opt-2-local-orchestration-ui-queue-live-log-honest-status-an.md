@@ -1,6 +1,6 @@
 # SPEC-021: OPT-2 local Orchestration UI queue live log honest status and compare
 
-status: open
+status: done
 source: docs/spec/mini-coding-agent.md Section 12
 test: tests/test_ui.py::ServerTests.test_ui_contract_queue_live_log_and_compare
 run: PYTHONPATH=src:tests python3 -m unittest test_ui.ServerTests.test_ui_contract_queue_live_log_and_compare
