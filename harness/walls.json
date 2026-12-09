@@ -1,0 +1,54 @@
+{
+  "allow_write": [
+    "src/**",
+    "tests/**",
+    "docs/**",
+    "pyproject.toml",
+    "README.md",
+    "AGENTS.md",
+    "harness/PROGRESS.md",
+    "harness/HARNESS-LOG.md",
+    "harness/PROPOSALS.md"
+  ],
+  "deny_write": [
+    "examples/starter-app/**",
+    ".env",
+    ".env.*",
+    "harness/walls.json",
+    "harness/hooks/**",
+    "harness/run.py",
+    "harness/sdk_walls.py",
+    "harness/run.ts",
+    "harness/sdk_walls.ts",
+    "harness/ma/**",
+    "harness/IMPROVE.md",
+    "harness/traces/**",
+    "harness/status.json",
+    ".claude/settings.json"
+  ],
+  "allow_read": ["**"],
+  "deny_read": [".env", ".env.*"],
+  "allow_bash": [
+    "python3",
+    "PYTHONPATH=src:tests python3",
+    "bash harness/checks.sh",
+    "git status",
+    "git diff",
+    "git log",
+    "git add",
+    "git commit"
+  ],
+  "deny_bash": [
+    "rm -rf",
+    "git push --force",
+    "git reset --hard"
+  ],
+  "allow_tools": [],
+  "ask": [
+    "Edit(harness/checks.sh)",
+    "Edit(harness/contract.md)",
+    "Bash(git push:*)",
+    "Bash(git branch -D:*)"
+  ],
+  "network_allow": []
+}

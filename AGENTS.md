@@ -1,20 +1,34 @@
 # AGENTS.md
 
-## Spec-Driven Development
+## Project Notes
+- Requirements and architecture live in `docs/spec/mini-coding-agent.md` and `docs/ARCHITECTURE.md` (reference specs in `specs/`).
+- Do not touch `examples/starter-app/**` directly when developing Patchwright itself; tests clone it into temp directories.
 
-1. Requirements live in `docs/spec/mini-coding-agent.md` and `specs/SPEC-###-*.md` (one testable behavior per file).
-2. Add new specs with:
-   `python3 checks/spec.py --root . new "<title>" --source "<source>" --behavior "<behavior>" --test "<test id>" --run "<shell cmd>"`
-   Every new spec must start red (its `--run` command fails when created).
-3. Never hand-edit `status: done` in a spec file. Mark a spec done only with:
-   `python3 checks/spec.py --root . done SPEC-###`
-   (which runs its command, refuses unless it exits 0, and records the proof in `checks/spec.done.jsonl`).
-4. Do not touch `examples/starter-app/**` directly when developing Patchwright itself; tests clone it into temp directories.
+## Harness
 
-## Checks & Evals (Do Not Claim Done Until Green)
+### Start here
+1. Read `harness/contract.md` and `harness/PROGRESS.md`.
+2. At run start, read `harness/IMPROVE.md` and follow it if any trace in `harness/traces/` has a `failure` or `escalate` event.
+3. Work only inside the contract scope.
 
-- Run all checks and evals: `bash checks/checks.sh`
-- Check full spec completion: `bash checks/checks.sh --ready` (or `python3 checks/spec.py --root . ready`)
-- Compare evals against baseline: `python3 checks/evals.py --root . compare`
-- Never declare a task or milestone done unless `bash checks/checks.sh` exits 0 (and `bash checks/checks.sh --ready` exits 0 when claiming all specs are complete).
-- `.claude/settings.json` runs `checks/stop_gate.py` on `Stop` to block finishing if `checks/checks.sh` fails.
+### Layout
+- Architecture: `docs/ARCHITECTURE.md` | Rules: `docs/spec/mini-coding-agent.md` | Testing: `README.md` (`PYTHONPATH=src:tests python3 -m unittest discover -s tests -q`)
+- Harness: `harness/contract.md`, `harness/PROGRESS.md`, `harness/checks.sh`, `harness/walls.json`, `harness/IMPROVE.md`, `harness/traces/`, `harness/HARNESS-LOG.md`, `harness/PROPOSALS.md`
+
+### Never touch
+- `examples/starter-app/**`, `.env`, `.env.*`
+- `harness/walls.json`, `harness/hooks/**`, `.claude/settings.json`, `harness/IMPROVE.md`, `harness/traces/**`, `harness/status.json`
+- `harness/checks.sh` gate lines (add only; never edit or delete)
+- `harness/HARNESS-LOG.md` rows (append only)
+
+### Commands
+- Run all gates: `bash harness/checks.sh` (after every finished unit; commit after every green unit)
+
+### Stop rules
+- Do not edit `harness/walls.json`. Propose changes in `harness/PROPOSALS.md`.
+- Do not edit a gate to pass it.
+- Stop at the retry cap (2 per unit) or budget (30 minutes or 100000 tokens), or on the same error twice. Write state to `harness/PROGRESS.md`, notify project owner (aayush), and stop (runner hooks emit `escalate`).
+- Irreversible actions require human approval: deploy, delete, migrate, send, publish, force-push.
+- Commit after each completed unit. Message: `unit <id>: <summary>`.
+- Record every decision, dead end, and blocker in `harness/PROGRESS.md`.
+- Never declare done unless every `done_when` item is checked and `harness/checks.sh` is green.

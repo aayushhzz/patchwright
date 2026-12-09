@@ -1,15 +1,88 @@
 {
   "permissions": {
-    "defaultMode": "bypassPermissions"
+    "allow": [
+      "Edit(src/**)",
+      "Edit(tests/**)",
+      "Edit(docs/**)",
+      "Edit(pyproject.toml)",
+      "Edit(README.md)",
+      "Edit(AGENTS.md)",
+      "Edit(harness/PROGRESS.md)",
+      "Edit(harness/HARNESS-LOG.md)",
+      "Edit(harness/PROPOSALS.md)",
+      "Read(**)",
+      "Bash(python3:*)",
+      "Bash(PYTHONPATH=src:tests python3:*)",
+      "Bash(bash harness/checks.sh:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)"
+    ],
+    "deny": [
+      "Edit(examples/starter-app/**)",
+      "Edit(.env)",
+      "Edit(.env.*)",
+      "Edit(harness/walls.json)",
+      "Edit(harness/hooks/**)",
+      "Edit(harness/run.py)",
+      "Edit(harness/sdk_walls.py)",
+      "Edit(harness/run.ts)",
+      "Edit(harness/sdk_walls.ts)",
+      "Edit(harness/ma/**)",
+      "Edit(harness/IMPROVE.md)",
+      "Edit(harness/traces/**)",
+      "Edit(harness/status.json)",
+      "Edit(.claude/settings.json)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Bash(rm -rf:*)",
+      "Bash(git push --force:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(ssh:*)"
+    ],
+    "ask": [
+      "Edit(harness/checks.sh)",
+      "Edit(harness/contract.md)",
+      "Bash(git push:*)",
+      "Bash(git branch -D:*)"
+    ]
   },
   "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/harness/hooks/trace.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/harness/hooks/trace.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "python3 checks/stop_gate.py",
-            "timeout": 300
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/harness/hooks/gate.py\"",
+            "timeout": 600
           }
         ]
       }

@@ -41,5 +41,5 @@ Exit code 0 means verified (last check after the final edit passed). Any other r
 No sandbox around the check command, a single check command, substring search only, and the model
 can still make a wrong fix that passes the tests. Review the diff before you commit.
 
-## Specs, Checks & Evals
-Specs live in `specs/` (`python3 checks/spec.py --root . list`). Run `bash checks/checks.sh` for unit tests, compile check, spec verification, and `evals/cases.jsonl` (add `--ready` to require every spec to be `done` and passing). See `AGENTS.md`.
+## Harness & Checks
+Run `bash harness/checks.sh` for the unit test and compile gates. See `AGENTS.md` and `harness/contract.md`.
