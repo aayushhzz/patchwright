@@ -1,6 +1,6 @@
 # SPEC-018: R15 path confinement and git protection across every tool
 
-status: open
+status: done
 source: Assignment 5: operate only inside the target repository; reject symlink escapes and .git writes
 test: tests/test_workspace.py::WorkspaceTests.test_confinement_across_all_tools_and_git_dir
 run: PYTHONPATH=src:tests python3 -m unittest test_workspace.WorkspaceTests.test_confinement_across_all_tools_and_git_dir
