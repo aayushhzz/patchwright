@@ -15,6 +15,10 @@
     {
       "file": "SPEC-004-detect-pytest-from-project-configuration.md",
       "sha": "b581ccbb0184bdeebfebc809dd39df3b8a4cfd6cb33fa4e16a4e1c31a745df8d"
+    },
+    {
+      "file": "SPEC-005-r17-submission-artifacts-exist-sample-execution-log-limitati.md",
+      "sha": "adf4e55f6fe5e491a126b4e4e364775fa739c3911454725e16866e9e66b0f75a"
     }
   ]
 }
