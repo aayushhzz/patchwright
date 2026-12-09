@@ -1,10 +1,14 @@
 """The tool-calling loop: plan, edit, check, repair (bounded), then report from captured results."""
 from __future__ import annotations
 
+import difflib
 import json
+import os
 from dataclasses import dataclass
 
 from .workspace import CheckResult, ToolError, Workspace
+
+MAX_DIFF_LINES = 1000  # total lines added plus removed in one run; the run stops past this
 
 SYSTEM_PROMPT = """You are Patchwright, a coding agent working inside one Git repository.
 Workflow: 1) inspect with list_files, search and read_file; 2) call submit_plan before any edit;
@@ -32,6 +36,9 @@ TOOLS = [
                       "required": ["path", "content"]}},
     {"name": "run_check", "description": "Run the repository's check command; returns exit code and output.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "ask_clarification", "description": "Stop and ask the user one question when the task is ambiguous "
+                                                 "and a guess could change the result. The run ends after this.",
+     "input_schema": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}},
 ]
 
 
@@ -41,8 +48,8 @@ class RunReport:
     baseline: CheckResult
     files_changed: list[str]
     checks: list[CheckResult]
-    status: str  # "verified" | "not verified" | "no changes"
-    stopped: str  # "model finished" | "step limit" | "repair limit"
+    status: str  # "verified" | "not verified" | "no changes" | "needs clarification"
+    stopped: str  # "model finished" | "step limit" | "repair limit" | "needs clarification"
     final_text: str
     refused_edits: int
 
@@ -57,18 +64,34 @@ def _indent(text: str, limit: int = 1500) -> str:
     return "\n".join("    " + line for line in text.splitlines()) or "    (empty)"
 
 
+def _changed_lines(old: str, new: str) -> int:
+    """Lines removed plus lines added between two texts (a line-level diff size)."""
+    changed = 0
+    matcher = difflib.SequenceMatcher(None, old.splitlines(), new.splitlines(), autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            changed += (i2 - i1) + (j2 - j1)
+    return changed
+
+
 class Agent:
-    def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print):
+    def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print,
+                 max_diff_lines: int = MAX_DIFF_LINES):
         self.ws = workspace
         self.model = model
         self.max_steps = max_steps
         self.max_repairs = max_repairs
+        self.max_diff_lines = max_diff_lines
+        self.diff_lines = 0  # lines added plus removed so far in this run
+        self.diff_limit = False
+        self.read_paths: set[str] = set()  # files read in this run; existing files must be read before edits
         self.log = log
         self.plan_submitted = False
         self.edited = False
         self.check_current = False  # the latest check run passed
         self.failed_after_edit = 0
         self.refused_edits = 0
+        self.clarification = None  # question the model asked; ends the run
 
     @property
     def repairs_exhausted(self) -> bool:
@@ -103,18 +126,41 @@ class Agent:
                 results.append({"type": "tool_result", "tool_use_id": use.get("id"),
                                 "content": content, "is_error": is_error})
             messages.append({"role": "user", "content": results})
+            if self.clarification is not None:
+                stopped, final = "needs clarification", self.clarification
+                self.log(f"[stop] asked the user: {self.clarification}")
+                break
+            if self.diff_limit:
+                stopped = "diff limit"
+                self.log(f"[stop] line budget of {self.max_diff_lines} changed lines reached; no further edits")
+                break
             if self.repairs_exhausted:
                 stopped = "repair limit"
                 self.log("[stop] repair limit reached; no further edits")
                 break
 
-        if not self.edited:
+        if self.clarification is not None and not self.edited:
+            status = "needs clarification"
+        elif not self.edited:
             status = "no changes"
         else:
             status = "verified" if self.check_current else "not verified"
         # ws.checks[0] is the baseline, which the report shows separately
         return RunReport(task, baseline, sorted(self.ws.changed), list(self.ws.checks[1:]),
                          status, stopped, final, self.refused_edits)
+
+    def _preview(self, name: str, args: dict) -> tuple[str, str]:
+        """Old and new text an edit would produce, without writing. Invalid edits return (old, old)."""
+        full = self.ws.resolve(args["path"])
+        old = ""
+        if os.path.isfile(full):
+            with open(full, encoding="utf-8") as f:
+                old = f.read()
+        if name == "write_file":
+            return old, args["content"]
+        if old.count(args["old"]) != 1:
+            return old, old  # the workspace reports the exact reason when it applies the edit
+        return old, old.replace(args["old"], args["new"], 1)
 
     def _dispatch(self, name: str, args: dict) -> tuple[str, bool]:
         try:
@@ -123,7 +169,10 @@ class Agent:
             if name == "search":
                 return self.ws.search(str(args.get("text") or "")), False
             if name == "read_file":
-                return self.ws.read_file(str(args.get("path") or "")), False
+                path = str(args.get("path") or "")
+                text = self.ws.read_file(path)
+                self.read_paths.add(self.ws.rel(self.ws.resolve(path)))
+                return text, False
             if name == "submit_plan":
                 plan = str(args.get("plan") or "").strip()
                 if not plan:
@@ -133,16 +182,30 @@ class Agent:
             if name in ("edit_file", "write_file"):
                 if not self.plan_submitted:
                     raise ToolError("call submit_plan before editing")
+                full = self.ws.resolve(args["path"])
+                if os.path.isfile(full) and self.ws.rel(full) not in self.read_paths:
+                    raise ToolError(f"read {args['path']} with read_file before editing or overwriting it")
                 if self.repairs_exhausted:
                     self.refused_edits += 1
                     raise ToolError("repair limit reached; no more edits")
+                delta = _changed_lines(*self._preview(name, args))
+                if self.diff_lines + delta > self.max_diff_lines:
+                    self.diff_limit = True
+                    return "line budget reached for this run; this edit was not applied and the run stops", False
                 if name == "edit_file":
                     out = self.ws.edit_file(args["path"], args["old"], args["new"])
                 else:
                     out = self.ws.write_file(args["path"], args["content"])
+                self.diff_lines += delta
                 self.edited = True
                 self.check_current = False
                 return out, False
+            if name == "ask_clarification":
+                question = str(args.get("question") or "").strip()
+                if not question:
+                    raise ToolError("question must not be empty")
+                self.clarification = question
+                return "question recorded; the run stops here", False
             if name == "run_check":
                 res = self.ws.run_check()
                 self.check_current = res.passed
