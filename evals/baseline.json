@@ -1,11 +1,13 @@
 {
   "dev": 1.0,
-  "git_head": "db6c330b1cdfe1d7ea7d7d3f52dc7c58c5946adf",
+  "git_head": "380ad50cecc41dfec4815f98848dbbae5bb92605",
   "heldout": null,
   "results": {
     "patchwright-unit-tests": true,
     "spec-001-log-file": true,
     "spec-002-failure-labels": true,
+    "spec-003-secret-redaction": true,
+    "spec-004-pytest-detect": true,
     "starter-app-tests": true
   },
   "traces": {
@@ -15,5 +17,5 @@
     "tool_calls": 0,
     "tool_error_rate": null
   },
-  "ts": "2026-12-09T02:46:18Z"
+  "ts": "2026-12-09T02:50:13Z"
 }

@@ -22,6 +22,11 @@ def detect_check(root: str) -> list[str] | None:
                     return ["npm", "test", "--silent"]
         except (OSError, ValueError):
             pass
+    pyproject = os.path.join(root, "pyproject.toml")
+    pytest_configured = os.path.isfile(os.path.join(root, "pytest.ini")) or (
+        os.path.isfile(pyproject) and "[tool.pytest" in open(pyproject, encoding="utf-8").read())
+    if pytest_configured:
+        return ["python3", "-m", "pytest", "-q"]
     if os.path.isdir(os.path.join(root, "tests")):
         return ["python3", "-m", "unittest", "discover", "-s", "tests", "-q"]
     return None

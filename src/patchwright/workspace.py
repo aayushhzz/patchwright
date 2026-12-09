@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 import subprocess
 from dataclasses import dataclass, field
 
@@ -12,6 +13,18 @@ MAX_SEARCH_HITS = 60
 MAX_CHECK_OUTPUT = 4_000
 CHECK_TIMEOUT_S = 120
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache"}
+
+
+SECRET_PATTERNS = [
+    (re.compile(r"sk-[A-Za-z0-9_-]{8,}"), "[REDACTED]"),
+    (re.compile(r"(?i)\b(api[_-]?key|token|secret|password)(\s*[=:]\s*)\S+"), r"\1\2[REDACTED]"),
+]
+
+
+def redact(text: str) -> str:
+    for pattern, repl in SECRET_PATTERNS:
+        text = pattern.sub(repl, text)
+    return text
 
 
 class ToolError(Exception):
@@ -161,6 +174,6 @@ class Workspace:
             exit_code, output = 124, f"timed out after {CHECK_TIMEOUT_S}s"
         except OSError as e:
             exit_code, output = 127, f"could not start check: {e}"
-        result = CheckResult(cmd, exit_code, output[-MAX_CHECK_OUTPUT:])
+        result = CheckResult(cmd, exit_code, redact(output[-MAX_CHECK_OUTPUT:]))
         self.checks.append(result)
         return result

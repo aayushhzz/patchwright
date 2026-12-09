@@ -7,6 +7,14 @@
     {
       "file": "SPEC-002-report-labels-failures-as-pre-existing-or-introduced.md",
       "sha": "7033349aa18a3563a7a79e628ce7a384e088ad04b822189ac5a77fbac8cda57b"
+    },
+    {
+      "file": "SPEC-003-check-output-secrets-are-redacted.md",
+      "sha": "0688591a5b97e6641f453fce6c0b776f07573c55985f624320025a7f9f3a94f1"
+    },
+    {
+      "file": "SPEC-004-detect-pytest-from-project-configuration.md",
+      "sha": "b581ccbb0184bdeebfebc809dd39df3b8a4cfd6cb33fa4e16a4e1c31a745df8d"
     }
   ]
 }

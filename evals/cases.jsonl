@@ -2,3 +2,5 @@
 {"id": "starter-app-tests", "cmd": "cd examples/starter-app && python3 -m unittest discover -s tests -q", "weight": 1, "split": "dev"}
 {"id": "spec-001-log-file", "cmd": "PYTHONPATH=src:tests python3 -m unittest test_cli.CliTests.test_log_file_records_steps", "weight": 1, "split": "dev"}
 {"id": "spec-002-failure-labels", "cmd": "PYTHONPATH=src:tests python3 -m unittest test_cli.CliTests.test_report_labels_failures", "weight": 1, "split": "dev"}
+{"id": "spec-003-secret-redaction", "cmd": "PYTHONPATH=src:tests python3 -m unittest test_requirements.RequirementTests.test_run_check_redacts_secrets", "weight": 1, "split": "dev"}
+{"id": "spec-004-pytest-detect", "cmd": "PYTHONPATH=src:tests python3 -m unittest test_requirements.RequirementTests.test_detect_check_prefers_pytest_when_configured", "weight": 1, "split": "dev"}
