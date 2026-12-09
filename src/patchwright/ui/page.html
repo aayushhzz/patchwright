@@ -15,8 +15,8 @@
   h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
   form { display: grid; gap: 8px; grid-template-columns: 2fr 3fr; margin-bottom: 16px; }
   form .wide { grid-column: 1 / -1; }
-  .workspace { display: grid; grid-template-columns: minmax(380px, 5fr) minmax(440px, 7fr); gap: 16px; align-items: start; }
-  .pane { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: rgba(127,127,127,.02); min-width: 0; }
+  .workspace { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  .pane { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: rgba(127,127,127,.02); min-width: 0; width: 100%; }
   .pane-section + .pane-section { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
   input, textarea, button { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
   button { cursor: pointer; }
