@@ -112,6 +112,32 @@ class OllamaModel:
         return out
 
 
+def installed_ollama_models(host: str = OLLAMA_HOST) -> list[str]:
+    """Return installed non-embedding Ollama model names, or [] if Ollama is unreachable."""
+    import json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(host.rstrip("/") + "/api/tags", timeout=1.5) as resp:
+            data = json.loads(resp.read().decode())
+    except Exception:
+        return []
+    out = []
+    for m in data.get("models") or []:
+        name = str(m.get("name") or "")
+        if name and "embed" not in name.lower():
+            out.append(name)
+    return out
+
+
+def _pick_installed_ollama(preferred: list[str], installed: list[str]) -> str:
+    for want in preferred:
+        for got in installed:
+            if got == want or got.startswith(want + ":"):
+                return got
+    return installed[0] if installed else preferred[0]
+
+
 def make_model(model: str, env=None, *, role: str = "coder"):
     """Anthropic when ANTHROPIC_API_KEY is set; otherwise local Ollama (planner thinks, coder uses Qwen Coder)."""
     import os
@@ -121,12 +147,18 @@ def make_model(model: str, env=None, *, role: str = "coder"):
         chosen = env.get("PATCHWRIGHT_PLANNER_MODEL") or model if role == "planner" else model
         return AnthropicModel(chosen)
     if role == "planner":
-        name = env.get("PATCHWRIGHT_PLANNER_MODEL") or (
-            OLLAMA_PLANNER_MODEL if not model or model.startswith("claude-") else model
-        )
+        explicit = env.get("PATCHWRIGHT_PLANNER_MODEL") or ("" if not model or model.startswith("claude-") else model)
+        if explicit:
+            return OllamaModel(explicit, think=True)
+        name = _pick_installed_ollama([OLLAMA_PLANNER_MODEL, "qwen3:4b-instruct", OLLAMA_DEFAULT_MODEL],
+                                      installed_ollama_models())
         return OllamaModel(name, think=True)
-    # A Claude model name means "no Ollama model chosen"; use Qwen Coder with thinking off.
-    name = OLLAMA_DEFAULT_MODEL if not model or model.startswith("claude-") else model
+    # A Claude model name means "no Ollama model chosen"; prefer Qwen Coder or an installed local chat model.
+    explicit = "" if not model or model.startswith("claude-") else model
+    if explicit:
+        return OllamaModel(explicit, think=False)
+    name = _pick_installed_ollama([OLLAMA_DEFAULT_MODEL, "qwen3:4b-instruct", OLLAMA_PLANNER_MODEL],
+                                  installed_ollama_models())
     return OllamaModel(name, think=False)
 
 

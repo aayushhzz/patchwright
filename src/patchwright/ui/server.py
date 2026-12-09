@@ -29,6 +29,10 @@ def _handler(manager: RunManager):
             if url.path == "/":
                 with open(PAGE, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if url.path == "/api/models":
+                from ..model import installed_ollama_models
+
+                return self._json(200, {"models": installed_ollama_models()})
             if url.path == "/api/runs":
                 return self._json(200, manager.list())
             if url.path.startswith("/api/runs/"):

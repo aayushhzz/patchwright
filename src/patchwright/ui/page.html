@@ -43,7 +43,8 @@
     <input name="repo" placeholder="Repository path (absolute)" required>
     <input name="check" placeholder="Check command (optional, auto-detected)">
     <textarea class="wide" name="task" rows="2" placeholder="Task, e.g. make divide raise ValueError on zero" required></textarea>
-    <input name="model" placeholder="Model (optional)">
+    <input name="model" list="models" placeholder="Model (optional, auto-picks installed)">
+    <datalist id="models"></datalist>
     <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="hitl" value="1"> HITL pause &amp; permission gates</label>
     <button type="submit">Start run</button>
     <div id="form-error" class="wide status-bad"></div>
@@ -285,6 +286,14 @@
   });
 
   loadRuns();
+  fetch("/api/models").then(r => r.json()).then(d => {
+    const dl = document.getElementById("models");
+    for (const m of (d.models || [])) {
+      const opt = document.createElement("option");
+      opt.value = m;
+      dl.appendChild(opt);
+    }
+  }).catch(() => {});
   setInterval(() => { loadRuns(); if (current) showRun(current); }, 2000);
 </script>
 </body>

@@ -37,6 +37,10 @@ def detect_check(root: str) -> list[str] | None:
         or "[pytest]" in _read_config(os.path.join(root, "tox.ini"))
     )
     if pytest_configured:
+        for rel in (".venv/bin/python", "venv/bin/python", ".venv/Scripts/python.exe", "venv/Scripts/python.exe"):
+            venv_py = os.path.join(root, rel)
+            if os.path.isfile(venv_py):
+                return [venv_py, "-m", "pytest", "-q"]
         return ["python3", "-m", "pytest", "-q"]
     if os.path.isdir(os.path.join(root, "tests")):
         return [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"]
