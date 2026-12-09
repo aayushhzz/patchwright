@@ -1,6 +1,6 @@
 # SPEC-014: R10 bounded repair and step limits stop the loop cleanly
 
-status: open
+status: done
 source: Assignment 3.D: repair failures within a fixed bound and stop cleanly
 test: tests/test_agent.py::AgentTests.test_bounds_stop_loop_and_validate_limits
 run: PYTHONPATH=src:tests python3 -m unittest test_agent.AgentTests.test_bounds_stop_loop_and_validate_limits
