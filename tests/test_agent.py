@@ -160,6 +160,35 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.status, "not verified")
         self.assertEqual(len(report.checks), 2)
 
+    def test_edit_after_passing_check_invalidates_verified(self):
+        # SPEC-012: an edit after a passing run_check clears verification until a new run_check exits 0.
+        root = make_repo()
+        check = [PY, "-c", "import sys; sys.exit(0 if 'good' in open('notes.txt').read() else 1)"]
+        edit_good = ("edit_file", {"path": "notes.txt", "old": "original", "new": "good"})
+        edit_bad = ("edit_file", {"path": "notes.txt", "old": "good", "new": "bad"})
+        steps = [call("submit_plan", "p", plan="Make notes.txt good."),
+                 call("read_file", "r", path="notes.txt"),
+                 call("edit_file", "e1", **edit_good[1]),
+                 call("run_check", "c1"),
+                 call("edit_file", "e2", **edit_bad[1]),
+                 text("All checks pass, verified.")]
+        report = Agent(Workspace(root, check), ScriptedModel(steps), log=lambda *_: None).run("make it good")
+        self.assertEqual(report.status, "not verified")
+        self.assertTrue(report.checks[0].passed is True)
+        # A new run_check that exits 0 after the final edit restores verified.
+        steps = [call("submit_plan", "p", plan="Make notes.txt good."),
+                 call("read_file", "r", path="notes.txt"),
+                 call("edit_file", "e1", **edit_good[1]),
+                 call("run_check", "c1"),
+                 call("edit_file", "e2", **edit_bad[1]),
+                 call("run_check", "c2"),
+                 call("edit_file", "e3", path="notes.txt", old="bad", new="good"),
+                 call("run_check", "c3"),
+                 text("Done.")]
+        root = make_repo()
+        report = Agent(Workspace(root, check), ScriptedModel(steps), log=lambda *_: None).run("make it good")
+        self.assertEqual(report.status, "verified")
+
     def test_end_to_end_fixes_divide_and_is_verified(self):
         # Runs only on the assignment's starter (starter_app/calc.py), not on any other clone in examples/.
         if not os.path.isfile(os.path.join(STARTER, "starter_app", "calc.py")):

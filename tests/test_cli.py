@@ -25,6 +25,30 @@ class CliTests(unittest.TestCase):
         self.assertIn("Nothing to change.", text)
         self.assertIn("## Patchwright run", text)
 
+    def test_exit_code_is_zero_only_when_verified_after_final_edit(self):
+        # SPEC-012: the CLI exits 0 iff status is verified, whatever the model's final text claims.
+        check = f"{PY} -c \"import sys; sys.exit(0 if 'good' in open('notes.txt').read() else 1)\""
+        def call(name, tool_id, **inputs):
+            return [{"type": "tool_use", "id": tool_id, "name": name, "input": inputs}]
+        good = {"path": "notes.txt", "old": "original", "new": "good"}
+        bad = {"path": "notes.txt", "old": "good", "new": "bad"}
+        head = [call("submit_plan", "p", plan="Make notes.txt good."),
+                call("read_file", "r", path="notes.txt"),
+                call("edit_file", "e1", **good),
+                call("run_check", "c1")]
+        # Passing check, then an edit with no later passing check: exit 1 despite "verified" text.
+        root = make_repo()
+        model = ScriptedModel(head + [call("edit_file", "e2", **bad),
+                                      [{"type": "text", "text": "All checks pass, verified."}]])
+        self.assertEqual(main([root, "make it good", "--check", check], model=model), 1)
+        # Same run, ending with a passing check after the final edit: exit 0.
+        root = make_repo()
+        model = ScriptedModel(head + [call("edit_file", "e2", **bad), call("run_check", "c2"),
+                                      call("edit_file", "e3", path="notes.txt", old="bad", new="good"),
+                                      call("run_check", "c3"),
+                                      [{"type": "text", "text": "Done."}]])
+        self.assertEqual(main([root, "make it good", "--check", check], model=model), 0)
+
     def test_log_creates_parent_dirs_and_records_baseline_output(self):
         # SPEC-011 (R7): --log creates missing parent dirs and the baseline check output is logged.
         root = make_repo()
