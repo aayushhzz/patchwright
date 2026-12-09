@@ -15,14 +15,26 @@ Status: DRAFT, awaiting human review. No plan, tasks or implementation changes b
 8. The UI runs a local web server bound to 127.0.0.1. It uses the standard library only (no new dependency), with a page that polls a JSON API.
 9. Model backend: when `ANTHROPIC_API_KEY` is set, the agent uses the Anthropic adapter. When it is not set, the agent uses a local Ollama adapter (`http://127.0.0.1:11434`, Ollama `/api/chat` with tools). The adapter converts Ollama's replies to the same content-block shape `respond()` returns today, so the loop does not change. The Ollama model name comes from `--model` or `PATCHWRIGHT_MODEL`; its default is a tool-capable model the user has pulled (name to confirm). No key is read or logged in either case. Offline tests keep using `ScriptedModel`.
 
-## 12. Orchestration UI (proposed, not yet approved)
+## 12. Orchestration UI (Swarm UI Design — proposed)
 
-- Start a run: choose a repo path, type a task, optional `--check` and model. The UI calls the same `Agent` code as the CLI.
-- Run queue: several runs at once, each with its own repo path and log. Refuse to start two runs on the same repo at once.
-- Live view: plan, tool calls, check output and status, updated by polling the run's execution log.
-- Compare: show two finished runs side by side (status, files changed, checks).
-- Runs are local and not persisted beyond their log files. No accounts, no hosted service (assignment §6).
-- Success criteria: the UI starts a run, shows its log within 5 seconds of a change, and never shows a "verified" status that the log does not contain.
+Follows the Google Antigravity **Swarm UI** architecture: a local, stdlib-only web UI bound to `127.0.0.1` that builds its **Overview** directly from live run state (plan + roster + event board) rather than a separate narrator.
+
+### Layout & Views (Light & Dark Themes)
+- **Header & Goal Banner:** Compact top bar with the active run's `goal.title` (4–8 words), `goal.line` (≤ 12 words), model backend badge, and a collapsible **New Run** launcher (repo path, task, optional `--check` and model; calls the same `Agent` code as the CLI).
+- **Split-Pane Workspace (single card per pane, clean headers):**
+  - **Left Pane — Overview & Roster:**
+    - **Outcome-Grouped Threads (`threads`):** 1–6 cards grouped by the *outcome* delivered (never by agent), each showing `title`, `goal`, and the tasks/steps belonging to it (sourced from the run's structured `plan.json` / `submit_plan`).
+    - **Roster / Run Queue:** Lists active and past runs (and specialist workers when multi-role is enabled), showing name, model, one-line task description, and live state pill (`queued`, `running`, `awaiting_approval`, `verified`, `not verified`, `needs clarification`, `error`). Refuses to start two concurrent runs on the same repo path (HTTP 409).
+  - **Right Pane — Live Board & Inspector:**
+    - **Event Board:** Chronological, structured feed derived from the run's execution log (`[baseline]`, `[plan]`, `[tool]`, `[check]`, `[blocker/ask]`, `[summary]`), updated by polling the JSON API within 5 seconds. Status, blockers, and clarification asks come strictly from captured events, never static plan metadata.
+    - **Visual Timeline (optional):** When a run touches UI/visual files and flags screenshots (`Screenshot: <path> | what changed, ≤ 10 words`), renders a compact step-by-step screenshot strip; hidden for backend/CLI/docs tasks.
+    - **Compare View:** Side-by-side comparison card for any two selected runs (goal, status, files changed, baseline vs post-edit checks, stop reason).
+
+### Data Contract & Constraints
+- **Plan artifact (`plan.json` shape):** `{"goal": {"title": "...", "line": "..."}, "tasks": {"<id>": "..."}, "threads": [{"id": "...", "title": "...", "goal": "...", "tasks": ["..."]}]}` — rewritten only when scope/tasks change; never stores mutable status or blockers.
+- **Local only & stdlib only:** Runs on `127.0.0.1` with Python's standard library (no frontend build step, no accounts, no hosted service; assignment §6). Runs are not persisted beyond their local log/plan files.
+- **Honest status guarantee:** Never displays `"verified"` unless the captured execution log / `RunReport` contains a passing check after the final edit.
+- **Success criteria:** Starts a run, renders the Swarm-style Overview (goal, outcome threads, roster, live board) within 5 seconds of a log change, enforces one active run per repo, supports side-by-side compare, and never fabricates `"verified"`.
 
 ## 1. Objective
 
