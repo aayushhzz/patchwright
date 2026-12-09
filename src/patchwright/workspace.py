@@ -179,6 +179,8 @@ class Workspace:
             raise ToolError(f"not a file: {path}")
         if not old:
             raise ToolError("old must not be empty; use write_file to replace a whole file")
+        if old == new:
+            raise ToolError("new must differ from old; nothing changed")
         with open(full, encoding="utf-8") as f:
             text = f.read()
         count = text.count(old)

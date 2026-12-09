@@ -76,9 +76,10 @@ def _changed_lines(old: str, new: str) -> int:
 
 class Agent:
     def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print,
-                 max_diff_lines: int = MAX_DIFF_LINES):
+                 max_diff_lines: int = MAX_DIFF_LINES, planner_model=None):
         self.ws = workspace
         self.model = model
+        self.planner_model = planner_model or model
         self.max_steps = max_steps
         self.max_repairs = max_repairs
         self.max_diff_lines = max_diff_lines
@@ -111,7 +112,8 @@ class Agent:
         )}]
         stopped, final = "step limit", ""
         for _ in range(self.max_steps):
-            blocks = self.model.respond(SYSTEM_PROMPT, messages, TOOLS)
+            active_model = self.model if self.plan_submitted else self.planner_model
+            blocks = active_model.respond(SYSTEM_PROMPT, messages, TOOLS)
             messages.append({"role": "assistant", "content": blocks})
             for block in blocks:
                 if block.get("type") == "text" and block.get("text", "").strip():

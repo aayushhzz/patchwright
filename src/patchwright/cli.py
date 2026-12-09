@@ -85,6 +85,7 @@ def main(argv: list[str] | None = None, model=None) -> int:
     parser.add_argument("--check", help="check command, e.g. 'python3 -m unittest discover -s tests -q' "
                                         "(auto-detected when omitted)")
     parser.add_argument("--model", default=os.environ.get("PATCHWRIGHT_MODEL", DEFAULT_MODEL))
+    parser.add_argument("--planner-model", default=os.environ.get("PATCHWRIGHT_PLANNER_MODEL", ""))
     parser.add_argument("--max-steps", type=int, default=30)
     parser.add_argument("--max-repairs", type=int, default=2)
     parser.add_argument("--log", help="also write the execution log to this file")
@@ -106,10 +107,13 @@ def main(argv: list[str] | None = None, model=None) -> int:
     if not check:
         print("patchwright: could not detect a check command; pass --check", file=sys.stderr)
         return 2
+    planner_model = None
     if model is None:
         from .model import make_model
 
-        model = make_model(args.model)  # Anthropic when ANTHROPIC_API_KEY is set, else local Ollama
+        model = make_model(args.model, role="coder")  # Qwen Coder (think=False) on Ollama; Anthropic if key set
+        planner_arg = args.planner_model or (args.model if os.environ.get("ANTHROPIC_API_KEY") else "")
+        planner_model = make_model(planner_arg, role="planner")  # better model (think=True) for planning
 
     if args.log:
         os.makedirs(os.path.dirname(os.path.abspath(args.log)), exist_ok=True)
@@ -130,7 +134,8 @@ def main(argv: list[str] | None = None, model=None) -> int:
             if os.path.commonpath([root, log_full]) == root:
                 protected.add(os.path.relpath(log_full, root).replace(os.sep, "/"))
         ws = Workspace(root, check, preexisting_dirty=preexisting, protected=protected)
-        agent = Agent(ws, model, max_steps=args.max_steps, max_repairs=args.max_repairs, log=log)
+        agent = Agent(ws, model, max_steps=args.max_steps, max_repairs=args.max_repairs, log=log,
+                      planner_model=planner_model)
         from .model import ModelUnavailableError
 
         try:

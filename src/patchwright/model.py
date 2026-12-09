@@ -24,6 +24,7 @@ class AnthropicModel:
 
 OLLAMA_HOST = "http://127.0.0.1:11434"
 OLLAMA_DEFAULT_MODEL = "qwen2.5-coder"
+OLLAMA_PLANNER_MODEL = "qwen3:8b"
 
 
 class ModelUnavailableError(RuntimeError):
@@ -54,10 +55,11 @@ def _post_json(url: str, payload: dict) -> dict:
 class OllamaModel:
     """Local model via Ollama's /api/chat. Converts to and from the Anthropic-style blocks the loop uses."""
 
-    def __init__(self, model: str, host: str = OLLAMA_HOST, post=_post_json):
+    def __init__(self, model: str, host: str = OLLAMA_HOST, post=_post_json, *, think: bool | None = None):
         self.model = model
         self.url = host.rstrip("/") + "/api/chat"
         self.post = post
+        self.think = think
         self.calls = 0
 
     def respond(self, system: str, messages: list, tools: list) -> list[dict]:
@@ -69,6 +71,8 @@ class OllamaModel:
                 "name": t["name"], "description": t.get("description", ""), "parameters": t["input_schema"]}}
                 for t in tools],
         }
+        if self.think is not None:
+            payload["think"] = self.think
         reply = self.post(self.url, payload).get("message", {})
         blocks = []
         if reply.get("content"):
@@ -108,16 +112,22 @@ class OllamaModel:
         return out
 
 
-def make_model(model: str, env=None):
-    """Anthropic when ANTHROPIC_API_KEY is set; otherwise a local Ollama model."""
+def make_model(model: str, env=None, *, role: str = "coder"):
+    """Anthropic when ANTHROPIC_API_KEY is set; otherwise local Ollama (planner thinks, coder uses Qwen Coder)."""
     import os
 
     env = os.environ if env is None else env
     if env.get("ANTHROPIC_API_KEY"):
-        return AnthropicModel(model)
-    # A Claude model name means "no Ollama model chosen"; use the Ollama default instead.
+        chosen = env.get("PATCHWRIGHT_PLANNER_MODEL") or model if role == "planner" else model
+        return AnthropicModel(chosen)
+    if role == "planner":
+        name = env.get("PATCHWRIGHT_PLANNER_MODEL") or (
+            OLLAMA_PLANNER_MODEL if not model or model.startswith("claude-") else model
+        )
+        return OllamaModel(name, think=True)
+    # A Claude model name means "no Ollama model chosen"; use Qwen Coder with thinking off.
     name = OLLAMA_DEFAULT_MODEL if not model or model.startswith("claude-") else model
-    return OllamaModel(name)
+    return OllamaModel(name, think=False)
 
 
 class ScriptedModel:

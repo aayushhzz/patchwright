@@ -288,6 +288,22 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.files_changed, ["starter_app/calc.py", "tests/test_calc.py"])
         self.assertTrue(report.checks[-1].passed)
 
+    def test_planner_model_used_before_submit_plan_and_coder_after(self):
+        root = make_repo()
+        planner = ScriptedModel([
+            call("read_file", "r1", path="notes.txt"),
+            call("submit_plan", "p1", plan="update notes"),
+        ])
+        coder = ScriptedModel([
+            call("edit_file", "e1", path="notes.txt", old="original", new="updated"),
+            call("run_check", "c1"),
+            text("Updated notes."),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), coder, planner_model=planner, log=lambda *_: None).run("update notes")
+        self.assertEqual(report.status, "verified")
+        self.assertEqual(planner.turns, [])
+        self.assertEqual(coder.turns, [])
+
     def test_different_feature_task_is_verified_without_starter_app(self):
         # R16: the agent must not depend on the divide example; a different feature in other files works too.
         root = make_repo()

@@ -83,6 +83,10 @@ class WorkspaceTests(unittest.TestCase):
             self.ws.edit_file("dup.txt", "a", "b")
         self.assertIn("edited", self.ws.edit_file("dup.txt", "a a", "b"))
 
+    def test_edit_rejects_noop_identical_replacement(self):
+        with self.assertRaises(ToolError):
+            self.ws.edit_file("notes.txt", "original", "original")
+
     def test_refuses_preexisting_dirty_file(self):
         ws = Workspace(self.root, [sys.executable, "-c", "pass"], preexisting_dirty={"notes.txt"})
         with self.assertRaises(ToolError):
