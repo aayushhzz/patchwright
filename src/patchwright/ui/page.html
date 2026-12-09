@@ -20,6 +20,19 @@
   .status-bad, .status-error, .status-not-verified { color: var(--bad); font-weight: 600; }
   pre { white-space: pre-wrap; background: rgba(127,127,127,.08); padding: 10px; border-radius: 6px; max-height: 360px; overflow: auto; }
   .muted { color: var(--muted); }
+  .goal-banner { font-size: 15px; font-weight: 600; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; }
+  .threads { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-bottom: 16px; }
+  .thread-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .state-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; }
+  .state-running, .state-queued { color: var(--fg); }
+  .state-finished { color: var(--muted); }
+  .state-error { color: var(--bad); border-color: var(--bad); }
+  .ev { font-family: ui-monospace, monospace; white-space: pre-wrap; }
+  .ev-plan, .ev-check { color: var(--ok); }
+  .ev-stop, .ev-error { color: var(--bad); }
+  .shots { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0; }
+  .shots figure { margin: 0; min-width: 160px; border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+  .shots figcaption { font-size: 12px; color: var(--muted); }
   @media (max-width: 640px) { form { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -35,15 +48,19 @@
     <div id="form-error" class="wide status-bad"></div>
   </form>
 
-  <h2 style="font-size:15px">Runs</h2>
+  <h2 style="font-size:15px">Overview</h2>
+  <div id="goal" class="goal-banner muted">No run selected.</div>
+  <div id="threads" class="threads"></div>
+
+  <h2 style="font-size:15px">Queue</h2>
   <table>
     <thead><tr><th>Started</th><th>Repo</th><th>Task</th><th>State</th><th>Status</th><th>Compare</th></tr></thead>
     <tbody id="runs"></tbody>
   </table>
   <div><button id="compare">Compare selected pair</button> <span id="compare-msg" class="muted"></span></div>
 
-  <h2 style="font-size:15px">Log</h2>
-  <div id="detail" class="muted">Select a run to see its log.</div>
+  <h2 id="event-board" style="font-size:15px">Event board</h2>
+  <div id="detail" class="muted">Select a run to see its events.</div>
   <div id="compare-view"></div>
 </main>
 <script>
@@ -69,7 +86,12 @@
       tr.appendChild(cell(r.id.slice(0, 15)));
       tr.appendChild(cell(r.root));
       tr.appendChild(cell(r.task));
-      tr.appendChild(cell(r.state));
+      const statePill = document.createElement("span");
+      statePill.className = "state-pill state-" + r.state;
+      statePill.textContent = r.state;
+      const stateCell = document.createElement("td");
+      stateCell.appendChild(statePill);
+      tr.appendChild(stateCell);
       tr.appendChild(cell(r.status || "-", statusClass(r.status)));
       const pick = document.createElement("input");
       pick.type = "checkbox";
@@ -92,6 +114,20 @@
     current = id;
     const res = await fetch("/api/runs/" + encodeURIComponent(id));
     const r = await res.json();
+    document.getElementById("goal").textContent = r.task;
+    const threads = document.getElementById("threads");
+    threads.textContent = "";
+    for (const t of (r.threads || [])) {
+      const card = document.createElement("div");
+      card.className = "thread-card";
+      const title = document.createElement("strong");
+      title.textContent = t.title;
+      const goal = document.createElement("div");
+      goal.className = "muted";
+      goal.textContent = t.goal;
+      card.append(title, goal);
+      threads.appendChild(card);
+    }
     const d = document.getElementById("detail");
     d.textContent = "";
     const head = document.createElement("div");
@@ -100,9 +136,34 @@
     const files = document.createElement("div");
     files.className = "muted";
     files.textContent = "Files changed: " + (r.files_changed.length ? r.files_changed.join(", ") : "none");
-    const pre = document.createElement("pre");
-    pre.textContent = r.log || "(no log yet)";
-    d.append(head, files, pre);
+    d.append(head, files);
+    // Screenshot strip: only for lines flagged "Screenshot: <path> | <caption>"; caption capped at 10 words.
+    const shots = document.createElement("div");
+    shots.className = "shots";
+    for (const line of (r.log || "").split("\n")) {
+      const m = line.match(/^Screenshot: (.+?) \| (.+)$/);
+      if (!m) continue;
+      const fig = document.createElement("figure");
+      const img = document.createElement("figcaption");
+      img.textContent = m[2].split(/\s+/).slice(0, 10).join(" ");
+      const path = document.createElement("div");
+      path.className = "muted";
+      path.textContent = m[1];
+      fig.append(path, img);
+      shots.appendChild(fig);
+    }
+    if (shots.children.length) d.appendChild(shots);
+    // Structured event feed from the captured log, one line per event.
+    const feed = document.createElement("div");
+    feed.id = "events";
+    for (const line of (r.log || "(no log yet)").split("\n")) {
+      const kind = (line.match(/^\[(\w+)\]/) || [])[1] || "";
+      const ev = document.createElement("div");
+      ev.className = "ev" + (kind ? " ev-" + kind : "");
+      ev.textContent = line;
+      feed.appendChild(ev);
+    }
+    d.appendChild(feed);
   }
 
   document.getElementById("start").addEventListener("submit", async (e) => {
@@ -127,11 +188,18 @@
     const head = document.createElement("tr");
     ["", "A", "B"].forEach(h => head.appendChild(cell(h)));
     table.appendChild(head);
-    for (const [label, key] of [["Task", "task"], ["Status", "status"], ["Files changed", "files_changed"], ["Stopped", "stopped"]]) {
+    const rows = [
+      ["Goal", r => r.task],
+      ["Status", r => r.status],
+      ["Files changed", r => r.files_changed],
+      ["Checks", r => r.checks.map(c => `${c.command}: ${c.passed ? "pass" : "fail"}`)],
+      ["Stop reason", r => r.stopped],
+    ];
+    for (const [label, pick] of rows) {
       const tr = document.createElement("tr");
       tr.appendChild(cell(label));
       for (const side of ["a", "b"]) {
-        const v = pair[side][key];
+        const v = pick(pair[side]);
         tr.appendChild(cell(Array.isArray(v) ? (v.join(", ") || "none") : (v || "-")));
       }
       table.appendChild(tr);
