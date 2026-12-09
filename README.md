@@ -41,5 +41,13 @@ Exit code 0 means verified (last check after the final edit passed). Any other r
 No sandbox around the check command, a single check command, substring search only, and the model
 can still make a wrong fix that passes the tests. Review the diff before you commit.
 
+## Submission Artifacts
+- Architecture, trade-offs, limitations & AI assistance: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Agent instruction files commentary (`AGENTS.md`, `specs/`, `evals/`, `harness/`): [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)
+- Redacted coding agent chat transcript: [docs/agent-transcript.md](docs/agent-transcript.md)
+- Live sample execution log: [docs/sample-execution.log](docs/sample-execution.log)
+- Separate starter-repo patch: [docs/starter-app-divide.patch](docs/starter-app-divide.patch)
+- From-scratch local setup & launcher: `bash scripts/setup.sh`
+
 ## Harness & Checks
 Run `bash harness/checks.sh` for the unit test and compile gates. See `AGENTS.md` and `harness/contract.md`.
