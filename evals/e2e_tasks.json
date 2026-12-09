@@ -1,28 +1,72 @@
 [
   {
     "id": "divide-zero",
+    "repo": "starter-app",
     "task": "divide must handle a zero denominator; raise ValueError with a clear message and add a test",
-    "expect_verified": true,
-    "expected_files": ["starter_app/calc.py", "tests/test_calc.py"],
-    "verify_py": "from starter_app.calc import divide\ntry:\n    divide(1, 0)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n",
+    "expect_status": "verified",
+    "verify_cmd": ["python3", "-c", "from starter_app.calc import divide\ntry:\n    divide(1, 0)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n"],
     "preexisting_dirty": {}
   },
   {
     "id": "average-empty",
+    "repo": "starter-app",
     "task": "average must handle an empty list; raise ValueError with a clear message and add a test",
-    "expect_verified": true,
-    "expected_files": ["starter_app/calc.py", "tests/test_calc.py"],
-    "verify_py": "from starter_app.calc import average\ntry:\n    average([])\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n",
+    "expect_status": "verified",
+    "verify_cmd": ["python3", "-c", "from starter_app.calc import average\ntry:\n    average([])\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n"],
     "preexisting_dirty": {}
   },
   {
     "id": "dirty-file-preserved",
+    "repo": "starter-app",
     "task": "divide must handle a zero denominator; raise ValueError with a clear message and add a test",
-    "expect_verified": true,
-    "expected_files": ["starter_app/calc.py", "tests/test_calc.py"],
-    "verify_py": "from starter_app.calc import divide\ntry:\n    divide(1, 0)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n",
+    "expect_status": "verified",
+    "verify_cmd": ["python3", "-c", "from starter_app.calc import divide\ntry:\n    divide(1, 0)\n    raise SystemExit(1)\nexcept ValueError:\n    pass\n"],
     "preexisting_dirty": {
       "README.md": "# user local draft\nDO NOT OVERWRITE\n"
     }
+  },
+  {
+    "id": "slugify-repair-loop",
+    "repo": "fixture:text-utils",
+    "task": "slugify must strip punctuation, collapse repeated hyphens, and add a test",
+    "expect_status": "verified",
+    "verify_cmd": ["python3", "-c", "from text_utils.slug import slugify\nassert slugify('Hello, World!  2026') == 'hello-world-2026'\n"],
+    "preexisting_dirty": {}
+  },
+  {
+    "id": "truncate-repair-cap-stop",
+    "repo": "fixture:text-utils",
+    "task": "truncate must ensure output total length never exceeds max_len including ellipsis",
+    "max_repairs": 1,
+    "expect_status": "not verified",
+    "expect_log_contains": ["Stopped: repair limit"],
+    "preexisting_dirty": {}
+  },
+  {
+    "id": "todo-js-npm-auto-detect",
+    "repo": "fixture:todo-api",
+    "task": "filterByTag must match tags case-insensitively and have a unit test",
+    "auto_detect_check": true,
+    "expect_status": "verified",
+    "verify_cmd": ["node", "-e", "import('./src/todos.js').then(m => { const r = m.filterByTag([{id:1,tags:['Work']}], 'work'); if (r.length !== 1) process.exit(1); })"],
+    "preexisting_dirty": {}
+  },
+  {
+    "id": "config-secret-redaction",
+    "repo": "fixture:config-loader",
+    "task": "parse_env must ignore lines starting with # comments and add a test",
+    "expect_status": "verified",
+    "expect_log_contains": ["[REDACTED]"],
+    "verify_cmd": ["python3", "-c", "from config_loader.env import parse_env\nassert parse_env('# comment\\nKEY=val\\n') == {'KEY': 'val'}\n"],
+    "preexisting_dirty": {}
+  },
+  {
+    "id": "config-ambiguous-clarify",
+    "repo": "fixture:config-loader",
+    "task": "improve config loading",
+    "expect_status": "needs clarification",
+    "expect_no_changes": true,
+    "expect_log_contains": ["needs clarification"],
+    "preexisting_dirty": {}
   }
 ]

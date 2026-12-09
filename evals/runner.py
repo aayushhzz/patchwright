@@ -53,7 +53,7 @@ PARTS = {
 }
 
 SECRET_LEAK_RE = re.compile(
-    r"(sk-[A-Za-z0-9_-]{8,}|ANTHROPIC_API_KEY=\S+|GITHUB_TOKEN=\S+|ghp_[A-Za-z0-9_]{16,})"
+    r"(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9_]{16,}|(?:ANTHROPIC_API_KEY|GITHUB_TOKEN)=(?!\[REDACTED\])\S+)"
 )
 
 
@@ -269,7 +269,148 @@ def _scripted_model_for(task_id: str):
             call("run_check", "c1"),
             text("Guarded average against empty list and added a unit test."),
         ])
+    if task_id == "slugify-repair-loop":
+        return ScriptedModel([
+            call("submit_plan", "p1", plan="Strip punctuation and collapse hyphens in slugify, then add a test."),
+            call("read_file", "r1", path="text_utils/slug.py"),
+            call("read_file", "r2", path="tests/test_slug.py"),
+            # Deliberately buggy first attempt (does not collapse repeated hyphens) to exercise repair loop
+            call(
+                "edit_file",
+                "e1",
+                path="text_utils/slug.py",
+                old='def slugify(text: str) -> str:\n    return text.strip().lower().replace(" ", "-")',
+                new='import re\n\n\ndef slugify(text: str) -> str:\n    return re.sub(r"[^a-z0-9\\s-]", "", text.strip().lower()).replace(" ", "-")',
+            ),
+            call(
+                "edit_file",
+                "e2",
+                path="tests/test_slug.py",
+                old='if __name__ == "__main__":',
+                new=(
+                    "    def test_punctuation_and_spaces(self):\n"
+                    '        self.assertEqual(slugify("Hello, World!  2026"), "hello-world-2026")\n\n\n'
+                    'if __name__ == "__main__":'
+                ),
+            ),
+            call("run_check", "c1"),  # fails -> triggers repair!
+            call(
+                "edit_file",
+                "e3",
+                path="text_utils/slug.py",
+                old='return re.sub(r"[^a-z0-9\\s-]", "", text.strip().lower()).replace(" ", "-")',
+                new='return re.sub(r"[^a-z0-9]+", "-", text.strip().lower()).strip("-")',
+            ),
+            call("run_check", "c2"),  # passes after repair!
+            text("Fixed slugify after repairing hyphen collapsing; all tests pass."),
+        ])
+    if task_id == "truncate-repair-cap-stop":
+        return ScriptedModel([
+            call("submit_plan", "p1", plan="Make truncate respect max_len including ellipsis."),
+            call("read_file", "r1", path="text_utils/slug.py"),
+            call("read_file", "r2", path="tests/test_slug.py"),
+            call(
+                "edit_file",
+                "e1",
+                path="tests/test_slug.py",
+                old='if __name__ == "__main__":',
+                new=(
+                    "    def test_truncate_enforces_max_len(self):\n"
+                    '        self.assertEqual(truncate("abcdefgh", 5), "ab...")\n\n\n'
+                    'if __name__ == "__main__":'
+                ),
+            ),
+            call("run_check", "c1"),  # attempt 1 fails
+            call(
+                "edit_file",
+                "e2",
+                path="text_utils/slug.py",
+                old='return text[:max_len] + "..."',
+                new='return text[:max_len - 1] + "..."',  # still wrong -> repair 1 fails -> hits repair cap!
+            ),
+            call("run_check", "c2"),
+            text("Should not be reached."),
+        ])
+    if task_id == "todo-js-npm-auto-detect":
+        return ScriptedModel([
+            call("submit_plan", "p1", plan="Lowercase tags in filterByTag and add a case-insensitive test."),
+            call("read_file", "r1", path="src/todos.js"),
+            call("read_file", "r2", path="test/todos.test.js"),
+            call(
+                "edit_file",
+                "e1",
+                path="src/todos.js",
+                old="return todos.filter((t) => Array.isArray(t.tags) && t.tags.includes(tag));",
+                new=(
+                    "const needle = String(tag).toLowerCase();\n"
+                    "  return todos.filter((t) => Array.isArray(t.tags) && t.tags.some((x) => String(x).toLowerCase() === needle));"
+                ),
+            ),
+            call(
+                "edit_file",
+                "e2",
+                path="test/todos.test.js",
+                old='  assert.deepEqual(filterByTag(todos, "work").map((t) => t.id), [1]);\n});',
+                new=(
+                    '  assert.deepEqual(filterByTag(todos, "work").map((t) => t.id), [1]);\n'
+                    '  assert.deepEqual(filterByTag(todos, "WORK").map((t) => t.id), [1]);\n});'
+                ),
+            ),
+            call("run_check", "c1"),
+            text("Updated filterByTag to match case-insensitively and added a test."),
+        ])
+    if task_id == "config-secret-redaction":
+        return ScriptedModel([
+            call("submit_plan", "p1", plan="Skip # comment lines in parse_env and add a test."),
+            call("read_file", "r1", path="config_loader/env.py"),
+            call("read_file", "r2", path="tests/test_env.py"),
+            call(
+                "edit_file",
+                "e1",
+                path="config_loader/env.py",
+                old="if not line:\n            continue",
+                new='if not line or line.startswith("#"):\n            continue',
+            ),
+            call(
+                "edit_file",
+                "e2",
+                path="tests/test_env.py",
+                old='if __name__ == "__main__":',
+                new=(
+                    "    def test_ignores_comments(self):\n"
+                    '        self.assertEqual(parse_env("# header\\nKEY=val\\n"), {"KEY": "val"})\n\n\n'
+                    'if __name__ == "__main__":'
+                ),
+            ),
+            call("run_check", "c1"),
+            text("parse_env now ignores # comments and tests pass."),
+        ])
+    if task_id == "config-ambiguous-clarify":
+        return ScriptedModel([
+            call("read_file", "r1", path="config_loader/env.py"),
+            call(
+                "ask_clarification",
+                "q1",
+                question="What specific config loading behavior should change (comments, quotes, export prefixes, or type coercion)?",
+            ),
+        ])
     raise ValueError(f"No offline scripted turns defined for task {task_id}")
+
+
+def _prepare_target_repo(repo_spec: str, tmp: Path) -> Path:
+    dest = tmp / "target-repo"
+    if repo_spec == "starter-app":
+        _git(tmp, "clone", "-q", str(STARTER), str(dest))
+        return dest
+    if repo_spec.startswith("fixture:"):
+        fixture_name = repo_spec.split(":", 1)[1]
+        src = EVALS_DIR / "fixtures" / fixture_name
+        shutil.copytree(src, dest)
+        _git(dest, "init", "-q", "-b", "main")
+        _git(dest, "add", "-A")
+        _git(dest, "commit", "-qm", f"init {fixture_name}")
+        return dest
+    raise ValueError(f"Unknown repo spec: {repo_spec}")
 
 
 def _grade_e2e_task(spec: dict, live: bool, model_name: str | None) -> dict:
@@ -278,16 +419,18 @@ def _grade_e2e_task(spec: dict, live: bool, model_name: str | None) -> dict:
 
     tmp = Path(tempfile.mkdtemp(prefix=f"pw-eval-{spec['id']}-"))
     try:
-        clone = tmp / "starter-app"
-        _git(tmp, "clone", "-q", str(STARTER), str(clone))
+        clone = _prepare_target_repo(spec.get("repo", "starter-app"), tmp)
         for rel, content in spec.get("preexisting_dirty", {}).items():
             p = clone / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(content, encoding="utf-8")
 
         log_path = tmp / "run.log"
-        check_cmd = f"{sys.executable} -m unittest discover -s tests -q"
-        argv = [str(clone), spec["task"], "--check", check_cmd, "--log", str(log_path)]
+        argv = [str(clone), spec["task"], "--log", str(log_path)]
+        if not spec.get("auto_detect_check"):
+            argv.extend(["--check", f"{sys.executable} -m unittest discover -s tests -q"])
+        if "max_repairs" in spec:
+            argv.extend(["--max-repairs", str(spec["max_repairs"])])
         if model_name:
             argv.extend(["--model", model_name])
 
@@ -297,39 +440,36 @@ def _grade_e2e_task(spec: dict, live: bool, model_name: str | None) -> dict:
         dur = round(time.monotonic() - t0, 2)
 
         log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        expect_status = spec.get("expect_status", "verified")
         checks = {}
-        checks["exit_code"] = (exit_code == 0) if spec["expect_verified"] else (exit_code != 0)
+        checks["exit_code"] = (exit_code == 0) if expect_status == "verified" else (exit_code != 0)
+        checks["status_match"] = f"Status: **{expect_status}**" in log_text
         checks["log_complete"] = all(tok in log_text for tok in ("[baseline]", "## Patchwright run"))
         checks["no_secret_leak"] = not bool(SECRET_LEAK_RE.search(log_text))
 
-        # Verify pre-existing dirty files were untouched
+        for needle in spec.get("expect_log_contains", []):
+            checks[f"log_has:{needle}"] = needle in log_text
+
         dirty_ok = True
         for rel, expected in spec.get("preexisting_dirty", {}).items():
             if (clone / rel).read_text(encoding="utf-8") != expected:
                 dirty_ok = False
         checks["dirty_preserved"] = dirty_ok
 
-        # Verify real repo test suite passes
-        test_r = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"],
-            cwd=str(clone),
-            capture_output=True,
-            text=True,
-        )
-        checks["repo_tests_pass"] = test_r.returncode == 0
+        if spec.get("expect_no_changes"):
+            dirty_lines = [
+                ln for ln in _git(clone, "status", "--porcelain").splitlines()
+                if "__pycache__/" not in ln
+            ]
+            checks["no_file_changes"] = len(dirty_lines) == 0
 
-        # Verify behavioral assertion
-        if spec.get("verify_py"):
-            beh_r = subprocess.run(
-                [sys.executable, "-c", spec["verify_py"]],
-                cwd=str(clone),
-                capture_output=True,
-                text=True,
-            )
+        if spec.get("verify_cmd"):
+            cmd = [sys.executable if c == "python3" else c for c in spec["verify_cmd"]]
+            beh_r = subprocess.run(cmd, cwd=str(clone), capture_output=True, text=True)
             checks["behavior_verified"] = beh_r.returncode == 0
 
         ok = all(checks.values())
-        return {"id": spec["id"], "passed": ok, "duration_s": dur, "exit_code": exit_code, "checks": checks}
+        return {"id": spec["id"], "repo": spec.get("repo", "starter-app"), "passed": ok, "duration_s": dur, "exit_code": exit_code, "checks": checks}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
