@@ -130,6 +130,17 @@ class RunManagerTests(unittest.TestCase):
         self.assertEqual({pair["a"]["id"], pair["b"]["id"]}, {a, b})
         self.assertEqual(pair["a"]["status"], "verified")
 
+    def test_start_without_check_auto_detects(self):
+        root = make_repo()
+        os.mkdir(os.path.join(root, "tests"))
+        with open(os.path.join(root, "tests", "test_ok.py"), "w", encoding="utf-8") as f:
+            f.write("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): pass\n")
+        manager = RunManager(self.runs_dir, model_factory=fixing_model)
+        run_id = manager.start(root, "make notes say new", None)
+        info = wait_until_done(manager, run_id)
+        self.assertEqual(info["status"], "verified")
+        self.assertIn("unittest", info["checks"][0]["command"])
+
 
 class ServerTests(unittest.TestCase):
     def test_start_poll_and_compare_over_http(self):

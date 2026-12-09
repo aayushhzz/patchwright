@@ -9,6 +9,7 @@ import time
 import uuid
 
 from ..agent import Agent
+from ..cli import detect_check
 from ..model import make_model
 from ..workspace import Workspace, dirty_paths
 
@@ -33,7 +34,12 @@ class RunManager:
         root = os.path.realpath(repo)
         if not os.path.isdir(root):
             raise ValueError(f"not a directory: {repo}")
-        check = shlex.split(check) if isinstance(check, str) else list(check)
+        if not check:
+            check = detect_check(root)
+            if not check:
+                raise ValueError("could not detect a check command; pass check")
+        else:
+            check = shlex.split(check) if isinstance(check, str) else list(check)
         preexisting = dirty_paths(root)  # raises RuntimeError when the path is not a Git repository
         run_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         with self.lock:
