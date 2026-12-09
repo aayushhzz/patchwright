@@ -261,6 +261,33 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.files_changed, ["starter_app/calc.py", "tests/test_calc.py"])
         self.assertTrue(report.checks[-1].passed)
 
+    def test_end_to_end_second_task_average_empty(self):
+        # SPEC-019: a second starter task (average([]) raises ValueError) completes verified, only expected files changed.
+        if not os.path.isfile(os.path.join(STARTER, "starter_app", "calc.py")):
+            self.skipTest("assignment starter (examples/starter-app/starter_app/calc.py) is not present")
+        import tempfile
+        clone = os.path.join(tempfile.mkdtemp(prefix="pw-e2e-"), "starter")
+        git(os.path.dirname(clone), "clone", "-q", os.path.realpath(STARTER), clone)
+        check = [PY, "-m", "unittest", "discover", "-s", "tests", "-q"]
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Make average([]) raise ValueError; add a test."),
+            call("read_file", "r", path="starter_app/calc.py"),
+            call("edit_file", "e1", path="starter_app/calc.py", old="def average(values):\n    return sum(values) / len(values)",
+                 new="def average(values):\n    if not values:\n        raise ValueError(\"cannot average an empty list\")\n"
+                     "    return sum(values) / len(values)"),
+            call("read_file", "r2", path="tests/test_calc.py"),
+            call("edit_file", "e2", path="tests/test_calc.py", old='if __name__ == "__main__":',
+                 new="class AverageEmptyTests(unittest.TestCase):\n    def test_average_empty_raises(self):\n"
+                     "        with self.assertRaises(ValueError):\n            average([])\n\n\n"
+                     'if __name__ == "__main__":'),
+            call("run_check", "c"),
+            text("Made average([]) raise ValueError and added a test."),
+        ])
+        report = Agent(Workspace(clone, check), model, log=lambda *_: None).run("average of an empty list must raise ValueError")
+        self.assertEqual(report.status, "verified")
+        self.assertEqual(report.files_changed, ["starter_app/calc.py", "tests/test_calc.py"])
+        self.assertTrue(report.checks[-1].passed)
+
     def test_different_feature_task_is_verified_without_starter_app(self):
         # R16: the agent must not depend on the divide example; a different feature in other files works too.
         root = make_repo()
