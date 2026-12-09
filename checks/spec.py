@@ -244,6 +244,27 @@ def cmd_verify(root):
         print(f"spec ok: {len(recorded)} recorded, {len(cur) - len(recorded)} new")
 
 
+def cmd_renumber(root, sid):
+    """Delete an open spec and shift every later spec down one number (approved exception to append-only)."""
+    cur, _ = check(root)
+    name = find(root, sid, cur)
+    if status_of(cur[name][1]) == "done":
+        fail(f"{name} is done; renumbering only removes open specs")
+    removed = int(FILE_RE.match(name).group(1))
+    (specs_dir(root) / name).unlink()
+    for old in sorted(cur):
+        num = int(FILE_RE.match(old).group(1))
+        if num <= removed:
+            continue
+        new = f"SPEC-{num - 1:03d}-{old.split('-', 2)[2]}"
+        text = re.sub(r"^# SPEC-\d{3}:", f"# SPEC-{num - 1:03d}:", cur[old][1], count=1, flags=re.M)
+        atomic_write(specs_dir(root) / new, text)
+        (specs_dir(root) / old).unlink()
+    cur = current(root)
+    record(root, cur)
+    print(f"renumbered: removed {name}; {len(cur)} spec(s) now contiguous")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--root", default=".", type=Path)
@@ -256,11 +277,16 @@ def main(argv=None):
     n.add_argument("--source", default="")
     d = sub.add_parser("done")
     d.add_argument("spec_id")
+    r = sub.add_parser("renumber")
+    r.add_argument("spec_id")
     sub.add_parser("ready")
     sub.add_parser("list")
     sub.add_parser("verify")
     args = p.parse_args(argv)
     root = Path(args.root).resolve()
+    if args.cmd == "renumber":
+        cmd_renumber(root, args.spec_id)
+        return
     if args.cmd == "new":
         cmd_new(root, args)
     elif args.cmd == "done":

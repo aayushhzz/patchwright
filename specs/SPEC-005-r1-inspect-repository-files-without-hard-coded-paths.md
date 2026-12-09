@@ -1,4 +1,4 @@
-# SPEC-006: R1 inspect repository files without hard-coded paths
+# SPEC-005: R1 inspect repository files without hard-coded paths
 
 status: open
 source: Assignment 3.A: inspect repository structure, source files, tests, README, and instructions

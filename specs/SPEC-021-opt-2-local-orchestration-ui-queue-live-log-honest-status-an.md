@@ -1,4 +1,4 @@
-# SPEC-022: OPT-2 local Orchestration UI queue live log honest status and compare
+# SPEC-021: OPT-2 local Orchestration UI queue live log honest status and compare
 
 status: open
 source: docs/spec/mini-coding-agent.md Section 12

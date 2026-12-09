@@ -1,4 +1,4 @@
-# SPEC-020: R16 end-to-end generalization on a second starter-app task
+# SPEC-019: R16 end-to-end generalization on a second starter-app task
 
 status: open
 source: Assignment 2: runs on starter repo without hard-coding the divide example

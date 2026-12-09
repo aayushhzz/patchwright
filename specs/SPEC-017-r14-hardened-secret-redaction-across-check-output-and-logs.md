@@ -1,4 +1,4 @@
-# SPEC-018: R14 hardened secret redaction across check output and logs
+# SPEC-017: R14 hardened secret redaction across check output and logs
 
 status: open
 source: Assignment 5: do not expose secrets in logs, source code, or submission

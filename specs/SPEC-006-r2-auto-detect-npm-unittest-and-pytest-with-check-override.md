@@ -1,4 +1,4 @@
-# SPEC-007: R2 auto-detect npm unittest and pytest with check override
+# SPEC-006: R2 auto-detect npm unittest and pytest with check override
 
 status: open
 source: Assignment 3.A: identify language and test command; allow explicit override

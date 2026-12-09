@@ -1,4 +1,4 @@
-# SPEC-008: R3 refuse all edits before submit_plan succeeds
+# SPEC-007: R3 refuse all edits before submit_plan succeeds
 
 status: open
 source: Assignment 3.B: produce a short plan before making edits

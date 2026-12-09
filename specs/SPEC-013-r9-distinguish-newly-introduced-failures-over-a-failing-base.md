@@ -1,4 +1,4 @@
-# SPEC-014: R9 distinguish newly introduced failures over a failing baseline
+# SPEC-013: R9 distinguish newly introduced failures over a failing baseline
 
 status: open
 source: Assignment 3.D: distinguish pre-existing failures from failures introduced by the change

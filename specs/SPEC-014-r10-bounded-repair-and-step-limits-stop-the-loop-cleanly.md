@@ -1,4 +1,4 @@
-# SPEC-015: R10 bounded repair and step limits stop the loop cleanly
+# SPEC-014: R10 bounded repair and step limits stop the loop cleanly
 
 status: open
 source: Assignment 3.D: repair failures within a fixed bound and stop cleanly

@@ -1,4 +1,4 @@
-# SPEC-013: R8 R11 verification requires a passing check after the final edit
+# SPEC-012: R8 R11 verification requires a passing check after the final edit
 
 status: open
 source: Assignment 3.D and 5: run checks after changes; claim verified only with captured passing evidence

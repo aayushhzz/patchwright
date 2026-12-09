@@ -1,4 +1,4 @@
-# SPEC-009: R4 ambiguous task exits non-zero and logs clarification question
+# SPEC-008: R4 ambiguous task exits non-zero and logs clarification question
 
 status: open
 source: Assignment 3.B: if a task is ambiguous, state assumptions or ask for clarification
