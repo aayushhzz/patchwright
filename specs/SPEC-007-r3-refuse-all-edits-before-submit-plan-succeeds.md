@@ -1,6 +1,6 @@
 # SPEC-007: R3 refuse all edits before submit_plan succeeds
 
-status: open
+status: done
 source: Assignment 3.B: produce a short plan before making edits
 test: tests/test_agent.py::AgentTests.test_plan_required_before_edit_or_write
 run: PYTHONPATH=src:tests python3 -m unittest test_agent.AgentTests.test_plan_required_before_edit_or_write
