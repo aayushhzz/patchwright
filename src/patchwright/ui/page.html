@@ -61,6 +61,17 @@
 
   <h2 id="event-board" style="font-size:15px">Event board</h2>
   <div id="detail" class="muted">Select a run to see its events.</div>
+  <form id="steer-panel" style="display:none; margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px;">
+    <strong class="wide">Human intervention &amp; permissions</strong>
+    <textarea class="wide" id="steer-msg" rows="2" placeholder="Steer the agent, answer its clarification question, or tell it what to fix..." required></textarea>
+    <div class="wide" style="display:flex; gap:14px; flex-wrap:wrap;">
+      <label><input type="checkbox" name="perm" value="extra_repairs" checked> Grant extra repairs (+2)</label>
+      <label><input type="checkbox" name="perm" value="allow_dirty"> Allow editing pre-existing dirty files</label>
+      <label><input type="checkbox" name="perm" value="expand_diff_budget"> Expand diff budget (+1000 lines)</label>
+    </div>
+    <button type="submit">Steer &amp; resume</button>
+    <div id="steer-error" class="wide status-bad"></div>
+  </form>
   <div id="compare-view"></div>
 </main>
 <script>
@@ -164,7 +175,28 @@
       feed.appendChild(ev);
     }
     d.appendChild(feed);
+    const sp = document.getElementById("steer-panel");
+    sp.style.display = (r.needs_intervention && r.state !== "running") ? "grid" : "none";
   }
+
+  document.getElementById("steer-panel").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!current) return;
+    const msg = document.getElementById("steer-msg").value.trim();
+    const perms = Array.from(e.target.querySelectorAll('input[name="perm"]:checked')).map(x => x.value);
+    const res = await fetch(`/api/runs/${encodeURIComponent(current)}/steer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: msg, permissions: perms }),
+    });
+    const data = await res.json();
+    document.getElementById("steer-error").textContent = res.ok ? "" : (data.error || "Could not steer run");
+    if (res.ok) {
+      document.getElementById("steer-msg").value = "";
+      showRun(current);
+      loadRuns();
+    }
+  });
 
   document.getElementById("start").addEventListener("submit", async (e) => {
     e.preventDefault();

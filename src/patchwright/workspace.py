@@ -85,6 +85,7 @@ class Workspace:
     check_command: list[str]
     preexisting_dirty: set[str] = field(default_factory=set)
     protected: set[str] = field(default_factory=set)  # repo-relative paths the agent may not write (the --log file)
+    allow_dirty: bool = False
     checks: list[CheckResult] = field(default_factory=list)
     changed: set[str] = field(default_factory=set)
 
@@ -159,7 +160,7 @@ class Workspace:
         if rel in self.protected:
             raise ToolError(f"{rel} is the execution log; the agent may not edit it")
         # casefold: on case-insensitive filesystems "NOTES.txt" and "notes.txt" are the same file
-        if rel.casefold() in {p.casefold() for p in self.preexisting_dirty}:
+        if not self.allow_dirty and rel.casefold() in {p.casefold() for p in self.preexisting_dirty}:
             raise ToolError(f"{rel} had uncommitted changes before this run; refusing to overwrite them")
         return rel
 

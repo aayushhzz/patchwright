@@ -141,6 +141,60 @@ class RunManagerTests(unittest.TestCase):
         self.assertEqual(info["status"], "verified")
         self.assertIn("unittest", info["checks"][0]["command"])
 
+    def test_steer_over_http_resumes_and_verifies(self):
+        root = make_repo()
+        check_cmd = f"{PY} -c \"import sys; sys.exit(0 if open('notes.txt').read().strip()=='new' else 1)\""
+        model = ScriptedModel([
+            [{"type": "tool_use", "id": "q", "name": "ask_clarification", "input": {"question": "Change notes to new?"}}],
+            # After human steers via POST /api/runs/<id>/steer:
+            [{"type": "tool_use", "id": "p", "name": "submit_plan", "input": {"plan": "update notes"}}],
+            [{"type": "tool_use", "id": "r", "name": "read_file", "input": {"path": "notes.txt"}}],
+            [{"type": "tool_use", "id": "e", "name": "edit_file", "input": {"path": "notes.txt", "old": "original", "new": "new"}}],
+            [{"type": "tool_use", "id": "c", "name": "run_check", "input": {}}],
+            [{"type": "text", "text": "Done after human steering."}],
+        ])
+        manager = RunManager(self.runs_dir, model_factory=lambda _: model)
+        server = make_server(manager, port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+
+        req = urllib.request.Request(
+            base + "/api/runs",
+            data=json.dumps({"repo": root, "task": "update notes", "check": check_cmd}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        run_id = json.load(urllib.request.urlopen(req))["id"]
+        first = wait_until_done(manager, run_id)
+        self.assertEqual(first["status"], "needs clarification")
+        self.assertTrue(first["needs_intervention"])
+
+        # Invalid permission returns 400
+        bad_req = urllib.request.Request(
+            f"{base}/api/runs/{run_id}/steer",
+            data=json.dumps({"message": "go", "permissions": ["root_access"]}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(bad_req)
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
+
+        # Valid steer returns 202 and resumes to verified
+        steer_req = urllib.request.Request(
+            f"{base}/api/runs/{run_id}/steer",
+            data=json.dumps({"message": "Yes, change notes.txt to new", "permissions": ["extra_repairs"]}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(steer_req) as resp:
+            self.assertEqual(resp.status, 202)
+        resumed = wait_until_done(manager, run_id)
+        self.assertEqual(resumed["status"], "verified")
+        self.assertFalse(resumed["needs_intervention"])
+        self.assertIn("[human] Yes, change notes.txt to new", resumed["log"])
+        self.assertIn("extra_repairs", resumed["permissions_granted"])
+
 
 class ServerTests(unittest.TestCase):
     def test_start_poll_and_compare_over_http(self):

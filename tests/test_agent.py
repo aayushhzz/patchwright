@@ -304,6 +304,29 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(planner.turns, [])
         self.assertEqual(coder.turns, [])
 
+    def test_steer_resumes_unverified_run_with_granted_permissions(self):
+        root = make_repo()
+        check = [PY, "-c", "import sys; sys.exit(0 if open('notes.txt').read().strip() == 'fixed' else 1)"]
+        ws = Workspace(root, check, preexisting_dirty={"notes.txt"})
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="edit notes"),
+            call("read_file", "r", path="notes.txt"),
+            call("edit_file", "e1", path="notes.txt", old="original", new="fixed"),  # refused: dirty!
+            text("Could not edit dirty file."),
+            # After human steers with allow_dirty permission:
+            call("edit_file", "e2", path="notes.txt", old="original", new="fixed"),
+            call("run_check", "c1"),
+            text("Edited notes after human granted allow_dirty."),
+        ])
+        agent = Agent(ws, model, log=lambda *_: None)
+        first = agent.run("change notes to fixed")
+        self.assertEqual(first.status, "no changes")
+        with self.assertRaises(ValueError):
+            agent.steer("fix it", grant_permissions=["bogus_perm"])
+        second = agent.steer("You may overwrite notes.txt now", grant_permissions=["allow_dirty", "extra_repairs"])
+        self.assertEqual(second.status, "verified")
+        self.assertEqual(second.files_changed, ["notes.txt"])
+
     def test_different_feature_task_is_verified_without_starter_app(self):
         # R16: the agent must not depend on the divide example; a different feature in other files works too.
         root = make_repo()

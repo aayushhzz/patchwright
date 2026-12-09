@@ -91,6 +91,9 @@ def _changed_lines(old: str, new: str) -> int:
     return changed
 
 
+VALID_PERMISSIONS = frozenset({"extra_repairs", "allow_dirty", "expand_diff_budget"})
+
+
 class Agent:
     def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print,
                  max_diff_lines: int = MAX_DIFF_LINES, on_plan=None, planner_model=None):
@@ -112,6 +115,9 @@ class Agent:
         self.edit_unchecked = False  # an edit happened since the last run_check; a failing check now is a repair cycle
         self.refused_edits = 0
         self.clarification = None  # question the model asked; ends the run
+        self.task: str = ""
+        self.baseline: CheckResult | None = None
+        self.messages: list[dict] = []
 
     @property
     def repairs_exhausted(self) -> bool:
@@ -119,20 +125,52 @@ class Agent:
         return self.failed_after_edit > self.max_repairs
 
     def run(self, task: str) -> RunReport:
-        baseline = self.ws.run_check()
-        self.log(f"[baseline] `{baseline.command}` -> exit {baseline.exit_code}")
-        if baseline.output.strip():
-            self.log(baseline.output.rstrip())
-        messages = [{"role": "user", "content": (
+        self.task = task
+        self.baseline = self.ws.run_check()
+        self.log(f"[baseline] `{self.baseline.command}` -> exit {self.baseline.exit_code}")
+        if self.baseline.output.strip():
+            self.log(self.baseline.output.rstrip())
+        self.messages = [{"role": "user", "content": (
             f"Task: {task}\nRepository: {self.ws.root}\n"
-            f"Baseline check before any edit: exit {baseline.exit_code} "
-            f"({'PASS' if baseline.passed else 'FAIL'}). Failures present before your edits were not caused by you."
+            f"Baseline check before any edit: exit {self.baseline.exit_code} "
+            f"({'PASS' if self.baseline.passed else 'FAIL'}). Failures present before your edits were not caused by you."
         )}]
+        return self._loop(self.max_steps)
+
+    def steer(self, instruction: str, *, grant_permissions: list[str] | None = None,
+              extra_repairs: int = 2, extra_steps: int = 15) -> RunReport:
+        """Resume a paused/unverified run with human steering and optional elevated permissions."""
+        if self.baseline is None:
+            raise ValueError("cannot steer before run() has started")
+        instruction = str(instruction or "").strip()
+        if not instruction:
+            raise ValueError("steering message must not be empty")
+        perms = [str(p) for p in (grant_permissions or [])]
+        bad = [p for p in perms if p not in VALID_PERMISSIONS]
+        if bad:
+            raise ValueError(f"unknown permission(s): {', '.join(bad)}")
+        if "extra_repairs" in perms:
+            self.max_repairs += max(1, extra_repairs)
+        if "allow_dirty" in perms:
+            self.ws.allow_dirty = True
+        if "expand_diff_budget" in perms:
+            self.max_diff_lines += MAX_DIFF_LINES
+            self.diff_limit = False
+        self.clarification = None
+        if perms:
+            self.log(f"[permission] granted: {', '.join(perms)}")
+        self.log(f"[human] {instruction}")
+        perm_note = f"\nGranted permissions: {', '.join(perms)}." if perms else ""
+        self.messages.append({"role": "user", "content": f"Human guidance: {instruction}{perm_note}"})
+        return self._loop(extra_steps)
+
+    def _loop(self, steps: int) -> RunReport:
+        assert self.baseline is not None
         stopped, final = "step limit", ""
-        for _ in range(self.max_steps):
+        for _ in range(steps):
             active_model = self.model if self.plan_submitted else self.planner_model
-            blocks = active_model.respond(SYSTEM_PROMPT, messages, TOOLS)
-            messages.append({"role": "assistant", "content": blocks})
+            blocks = active_model.respond(SYSTEM_PROMPT, self.messages, TOOLS)
+            self.messages.append({"role": "assistant", "content": blocks})
             for block in blocks:
                 if block.get("type") == "text" and block.get("text", "").strip():
                     self.log(f"[model] {block['text'].strip()}")
@@ -148,7 +186,7 @@ class Agent:
                          f"{_indent(content)}")
                 results.append({"type": "tool_result", "tool_use_id": use.get("id"),
                                 "content": content, "is_error": is_error})
-            messages.append({"role": "user", "content": results})
+            self.messages.append({"role": "user", "content": results})
             if self.clarification is not None:
                 stopped, final = "needs clarification", self.clarification
                 self.log(f"[stop] asked the user: {self.clarification}")
@@ -171,7 +209,7 @@ class Agent:
         else:
             status = "verified" if self.check_current else "not verified"
         # ws.checks[0] is the baseline, which the report shows separately
-        return RunReport(task, baseline, sorted(self.ws.changed), list(self.ws.checks[1:]),
+        return RunReport(self.task, self.baseline, sorted(self.ws.changed), list(self.ws.checks[1:]),
                          status, stopped, final, self.refused_edits)
 
     def _preview(self, name: str, args: dict) -> tuple[str, str]:
