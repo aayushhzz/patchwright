@@ -1,6 +1,6 @@
 # SPEC-016: R13 pre-existing dirty files protected across subdirs renames and case
 
-status: open
+status: done
 source: Assignment 5: preserve uncommitted user changes
 test: tests/test_workspace.py::WorkspaceTests.test_dirty_protection_subdir_rename_and_case
 run: PYTHONPATH=src:tests python3 -m unittest test_workspace.WorkspaceTests.test_dirty_protection_subdir_rename_and_case
