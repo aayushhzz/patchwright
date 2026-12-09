@@ -195,6 +195,53 @@ class RunManagerTests(unittest.TestCase):
         self.assertIn("[human] Yes, change notes.txt to new", resumed["log"])
         self.assertIn("extra_repairs", resumed["permissions_granted"])
 
+    def test_hitl_pause_permission_and_resume_over_http(self):
+        root = make_repo()
+        check_cmd = f"{PY} -c \"import sys; sys.exit(0 if open('notes.txt').read().strip()=='new' else 1)\""
+        model = ScriptedModel([
+            [{"type": "tool_use", "id": "r", "name": "read_file", "input": {"path": "notes.txt"}}],
+            [{"type": "tool_use", "id": "p", "name": "submit_plan", "input": {"plan": "update notes"}}],
+            # Resumes here after plan approval:
+            [{"type": "tool_use", "id": "e", "name": "edit_file", "input": {"path": "notes.txt", "old": "original", "new": "new"}}],
+            [{"type": "tool_use", "id": "c", "name": "run_check", "input": {}}],
+            [{"type": "text", "text": "Verified after checkpoint resume."}],
+        ])
+        manager = RunManager(self.runs_dir, model_factory=lambda _: model)
+        server = make_server(manager, port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+
+        req = urllib.request.Request(
+            base + "/api/runs",
+            data=json.dumps({"repo": root, "task": "update notes", "check": check_cmd, "hitl": True}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        run_id = json.load(urllib.request.urlopen(req))["id"]
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            info = manager.get(run_id)
+            if info["state"] == "paused":
+                break
+            time.sleep(0.02)
+        self.assertEqual(info["state"], "paused")
+        self.assertEqual(info["status"], "awaiting approval")
+        self.assertEqual(info["pending_interrupt"]["kind"], "plan_approval")
+        self.assertTrue(os.path.isfile(os.path.join(self.runs_dir, run_id, "checkpoint.json")))
+
+        # Approve and resume from checkpoint via POST /api/runs/<id>/resume
+        resume_req = urllib.request.Request(
+            f"{base}/api/runs/{run_id}/resume",
+            data=json.dumps({"approved": True, "message": "Looks good, proceed"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(resume_req) as resp:
+            self.assertEqual(resp.status, 202)
+        final = wait_until_done(manager, run_id)
+        self.assertEqual(final["status"], "verified")
+        self.assertEqual(final["files_changed"], ["notes.txt"])
+
 
 class ServerTests(unittest.TestCase):
     def test_start_poll_and_compare_over_http(self):

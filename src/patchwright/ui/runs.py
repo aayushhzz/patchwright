@@ -31,7 +31,8 @@ class RunManager:
         self.lock = threading.Lock()
         os.makedirs(runs_dir, exist_ok=True)
 
-    def start(self, repo: str, task: str, check, model: str = "", max_steps: int = 30, max_repairs: int = 2) -> str:
+    def start(self, repo: str, task: str, check, model: str = "", max_steps: int = 30, max_repairs: int = 2,
+              hitl: bool = False) -> str:
         root = os.path.realpath(repo)
         if not os.path.isdir(root):
             raise ValueError(f"not a directory: {repo}")
@@ -49,15 +50,39 @@ class RunManager:
                     raise RepoBusy(f"a run is already in progress on {root}")
             info = {"id": run_id, "root": root, "repo": repo, "task": task, "model": model,
                     "state": "queued", "status": None, "files_changed": [], "checks": [], "stopped": None,
-                    "final": "", "needs_intervention": False, "permissions_granted": [],
+                    "final": "", "hitl": bool(hitl), "pending_interrupt": None,
+                    "needs_intervention": False, "permissions_granted": [],
                     "log": [], "log_path": os.path.join(self.runs_dir, run_id + ".log")}
             self.runs[run_id] = info
         os.makedirs(os.path.join(self.runs_dir, run_id), exist_ok=True)
         threading.Thread(target=self._run, daemon=True,
-                         args=(info, check, preexisting, model, max_steps, max_repairs)).start()
+                         args=(info, check, preexisting, model, max_steps, max_repairs, bool(hitl))).start()
         return run_id
 
-    def _run(self, info, check, preexisting, model_name, max_steps, max_repairs):
+    def _checkpoint_path(self, run_id: str) -> str:
+        return os.path.join(self.runs_dir, run_id, "checkpoint.json")
+
+    def _write_checkpoint(self, run_id: str, snap: dict) -> None:
+        tmp = self._checkpoint_path(run_id) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(snap, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self._checkpoint_path(run_id))
+
+    def _apply_report(self, info: dict, agent: Agent, report) -> None:
+        paused = agent.pending_interrupt is not None
+        with self.lock:
+            info.update(
+                status=report.status,
+                files_changed=report.files_changed,
+                stopped=report.stopped,
+                final=report.final_text,
+                pending_interrupt=agent.pending_interrupt,
+                needs_intervention=(report.status != "verified") and (report.status != "cancelled"),
+                checks=[{"command": c.command, "exit_code": c.exit_code, "passed": c.passed} for c in report.checks],
+            )
+            info["state"] = "paused" if paused else "finished"
+
+    def _run(self, info, check, preexisting, model_name, max_steps, max_repairs, hitl=False):
         with open(info["log_path"], "w", encoding="utf-8") as log_file:
             def log(msg: str) -> None:
                 with self.lock:
@@ -74,17 +99,73 @@ class RunManager:
                 def on_plan(plan, threads):
                     self._write_plan(info, threads)
 
-                agent = Agent(ws, model, max_steps=max_steps, max_repairs=max_repairs, log=log, on_plan=on_plan)
+                def on_checkpoint(snap):
+                    self._write_checkpoint(info["id"], snap)
+
+                agent = Agent(ws, model, max_steps=max_steps, max_repairs=max_repairs, log=log,
+                              on_plan=on_plan, hitl=hitl, on_checkpoint=on_checkpoint)
                 with self.lock:
                     self.agents[info["id"]] = agent
                 report = agent.run(info["task"])
-                with self.lock:
-                    info.update(status=report.status, files_changed=report.files_changed, stopped=report.stopped,
-                                final=report.final_text, needs_intervention=report.status != "verified",
-                                checks=[{"command": c.command, "exit_code": c.exit_code, "passed": c.passed}
-                                        for c in report.checks])
-                    info["state"] = "finished"
+                self._apply_report(info, agent, report)
             except Exception as e:  # keep the server alive; the run shows the error
+                log(f"[error] {e}")
+                with self.lock:
+                    info["state"] = "error"
+                    info["status"] = "error"
+                    info["needs_intervention"] = True
+
+    def pause(self, run_id: str) -> dict:
+        """Request a clean mid-run pause at the next step boundary."""
+        with self.lock:
+            info = self.runs[run_id]  # raises KeyError if unknown
+            agent = self.agents.get(run_id)
+            if info["state"] != "running" or agent is None:
+                raise RepoBusy(f"run {run_id} is not currently running")
+            agent.request_pause()
+        return {"id": run_id, "state": "pausing"}
+
+    def resume(self, run_id: str, *, approved: bool = True, message: str = "",
+               permissions: list[str] | None = None) -> dict:
+        """Resume a paused or awaiting-approval run from its exact checkpoint."""
+        perms = [str(p) for p in (permissions or [])]
+        bad = [p for p in perms if p not in VALID_PERMISSIONS]
+        if bad:
+            raise ValueError(f"unknown permission(s): {', '.join(bad)}")
+        with self.lock:
+            info = self.runs[run_id]  # raises KeyError if unknown
+            agent = self.agents.get(run_id)
+            if agent is None:
+                raise ValueError("run cannot be resumed (agent not initialized)")
+            if info["state"] in ("queued", "running"):
+                raise RepoBusy(f"run {run_id} is already in progress")
+            for other in self.runs.values():
+                if other["id"] != run_id and other["state"] in ("queued", "running") and other["root"] == info["root"]:
+                    raise RepoBusy(f"a run is already in progress on {info['root']}")
+            info["state"] = "running"
+            info["pending_interrupt"] = None
+            info["needs_intervention"] = False
+            for p in perms:
+                if p not in info["permissions_granted"]:
+                    info["permissions_granted"].append(p)
+        threading.Thread(
+            target=self._resume_run, daemon=True, args=(info, agent, bool(approved), message, perms)
+        ).start()
+        return {"id": run_id, "state": "running"}
+
+    def _resume_run(self, info: dict, agent: Agent, approved: bool, message: str, perms: list[str]) -> None:
+        with open(info["log_path"], "a", encoding="utf-8") as log_file:
+            def log(msg: str) -> None:
+                with self.lock:
+                    info["log"].append(msg)
+                log_file.write(msg + "\n")
+                log_file.flush()
+
+            agent.log = log
+            try:
+                report = agent.resume(approved=approved, instruction=message, grant_permissions=perms)
+                self._apply_report(info, agent, report)
+            except Exception as e:
                 log(f"[error] {e}")
                 with self.lock:
                     info["state"] = "error"
@@ -96,51 +177,7 @@ class RunManager:
         message = str(message or "").strip()
         if not message:
             raise ValueError("steering message must not be empty")
-        perms = [str(p) for p in (permissions or [])]
-        bad = [p for p in perms if p not in VALID_PERMISSIONS]
-        if bad:
-            raise ValueError(f"unknown permission(s): {', '.join(bad)}")
-        with self.lock:
-            info = self.runs[run_id]  # raises KeyError if unknown
-            agent = self.agents.get(run_id)
-            if agent is None:
-                raise ValueError("run cannot be steered (agent not initialized)")
-            if info["state"] in ("queued", "running"):
-                raise RepoBusy(f"run {run_id} is already in progress")
-            for other in self.runs.values():
-                if other["id"] != run_id and other["state"] in ("queued", "running") and other["root"] == info["root"]:
-                    raise RepoBusy(f"a run is already in progress on {info['root']}")
-            info["state"] = "running"
-            info["needs_intervention"] = False
-            for p in perms:
-                if p not in info["permissions_granted"]:
-                    info["permissions_granted"].append(p)
-        threading.Thread(target=self._steer_run, daemon=True, args=(info, agent, message, perms)).start()
-        return {"id": run_id, "state": "running"}
-
-    def _steer_run(self, info: dict, agent: Agent, message: str, perms: list[str]) -> None:
-        with open(info["log_path"], "a", encoding="utf-8") as log_file:
-            def log(msg: str) -> None:
-                with self.lock:
-                    info["log"].append(msg)
-                log_file.write(msg + "\n")
-                log_file.flush()
-
-            agent.log = log
-            try:
-                report = agent.steer(message, grant_permissions=perms)
-                with self.lock:
-                    info.update(status=report.status, files_changed=report.files_changed, stopped=report.stopped,
-                                final=report.final_text, needs_intervention=report.status != "verified",
-                                checks=[{"command": c.command, "exit_code": c.exit_code, "passed": c.passed}
-                                        for c in report.checks])
-                    info["state"] = "finished"
-            except Exception as e:
-                log(f"[error] {e}")
-                with self.lock:
-                    info["state"] = "error"
-                    info["status"] = "error"
-                    info["needs_intervention"] = True
+        return self.resume(run_id, approved=True, message=message, permissions=permissions)
 
     def _plan_path(self, run_id: str) -> str:
         return os.path.join(self.runs_dir, run_id, "plan.json")

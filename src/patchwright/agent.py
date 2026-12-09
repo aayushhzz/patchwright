@@ -4,6 +4,7 @@ from __future__ import annotations
 import difflib
 import json
 import os
+import threading
 from dataclasses import dataclass
 
 from .workspace import CheckResult, ToolError, Workspace
@@ -96,9 +97,12 @@ VALID_PERMISSIONS = frozenset({"extra_repairs", "allow_dirty", "expand_diff_budg
 
 class Agent:
     def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print,
-                 max_diff_lines: int = MAX_DIFF_LINES, on_plan=None, planner_model=None):
+                 max_diff_lines: int = MAX_DIFF_LINES, on_plan=None, planner_model=None,
+                 hitl: bool = False, on_checkpoint=None):
         self.ws = workspace
         self.on_plan = on_plan  # called with (plan, threads) when the plan is submitted
+        self.on_checkpoint = on_checkpoint  # called with snapshot dict after each step and on pause
+        self.hitl = hitl  # when True, pause on plan approval and permission gates (LangGraph-style interrupt)
         self.model = model
         self.planner_model = planner_model or model
         self.max_steps = max_steps
@@ -109,6 +113,7 @@ class Agent:
         self.read_paths: set[str] = set()  # files read in this run; existing files must be read before edits
         self.log = log
         self.plan_submitted = False
+        self.plan_approved = False
         self.edited = False
         self.check_current = False  # the latest check run passed
         self.failed_after_edit = 0
@@ -118,6 +123,77 @@ class Agent:
         self.task: str = ""
         self.baseline: CheckResult | None = None
         self.messages: list[dict] = []
+        self.pending_interrupt: dict | None = None
+        self._pause_requested = threading.Event()
+
+    def request_pause(self) -> None:
+        """Ask the loop to pause cleanly at the next step boundary without losing state."""
+        self._pause_requested.set()
+
+    def snapshot(self) -> dict:
+        """Serialize full resumable checkpoint state (JSON-safe)."""
+        return {
+            "task": self.task,
+            "baseline": None if self.baseline is None else {
+                "command": self.baseline.command, "exit_code": self.baseline.exit_code, "output": self.baseline.output,
+            },
+            "messages": self.messages,
+            "plan_submitted": self.plan_submitted,
+            "plan_approved": self.plan_approved,
+            "edited": self.edited,
+            "check_current": self.check_current,
+            "failed_after_edit": self.failed_after_edit,
+            "edit_unchecked": self.edit_unchecked,
+            "refused_edits": self.refused_edits,
+            "diff_lines": self.diff_lines,
+            "diff_limit": self.diff_limit,
+            "read_paths": sorted(self.read_paths),
+            "clarification": self.clarification,
+            "max_steps": self.max_steps,
+            "max_repairs": self.max_repairs,
+            "max_diff_lines": self.max_diff_lines,
+            "hitl": self.hitl,
+            "pending_interrupt": self.pending_interrupt,
+            "allow_dirty": self.ws.allow_dirty,
+            "changed": sorted(self.ws.changed),
+            "checks": [{"command": c.command, "exit_code": c.exit_code, "output": c.output} for c in self.ws.checks],
+        }
+
+    @classmethod
+    def from_checkpoint(cls, workspace: Workspace, model, data: dict, *, log=print,
+                        on_plan=None, planner_model=None, on_checkpoint=None) -> "Agent":
+        """Restore an Agent from a saved checkpoint dict without re-running prior steps."""
+        workspace.allow_dirty = bool(data.get("allow_dirty", False))
+        workspace.changed = set(data.get("changed") or [])
+        workspace.checks = [CheckResult(c["command"], int(c["exit_code"]), c["output"]) for c in (data.get("checks") or [])]
+        agent = cls(
+            workspace, model,
+            max_steps=int(data.get("max_steps", 30)),
+            max_repairs=int(data.get("max_repairs", 2)),
+            log=log,
+            max_diff_lines=int(data.get("max_diff_lines", MAX_DIFF_LINES)),
+            on_plan=on_plan,
+            planner_model=planner_model,
+            hitl=bool(data.get("hitl", False)),
+            on_checkpoint=on_checkpoint,
+        )
+        agent.task = data.get("task", "")
+        b = data.get("baseline")
+        agent.baseline = CheckResult(b["command"], int(b["exit_code"]), b["output"]) if b else None
+        agent.messages = list(data.get("messages") or [])
+        agent.plan_submitted = bool(data.get("plan_submitted", False))
+        agent.plan_approved = bool(data.get("plan_approved", False))
+        agent.edited = bool(data.get("edited", False))
+        agent.check_current = bool(data.get("check_current", False))
+        agent.failed_after_edit = int(data.get("failed_after_edit", 0))
+        agent.edit_unchecked = bool(data.get("edit_unchecked", False))
+        agent.refused_edits = int(data.get("refused_edits", 0))
+        agent.diff_lines = int(data.get("diff_lines", 0))
+        agent.diff_limit = bool(data.get("diff_limit", False))
+        agent.read_paths = set(data.get("read_paths") or [])
+        agent.clarification = data.get("clarification")
+        agent.pending_interrupt = data.get("pending_interrupt")
+        return agent
 
     @property
     def repairs_exhausted(self) -> bool:
@@ -137,14 +213,23 @@ class Agent:
         )}]
         return self._loop(self.max_steps)
 
-    def steer(self, instruction: str, *, grant_permissions: list[str] | None = None,
-              extra_repairs: int = 2, extra_steps: int = 15) -> RunReport:
-        """Resume a paused/unverified run with human steering and optional elevated permissions."""
+    def _save_checkpoint(self) -> None:
+        if self.on_checkpoint:
+            self.on_checkpoint(self.snapshot())
+
+    def resume(self, *, approved: bool = True, instruction: str = "",
+               grant_permissions: list[str] | None = None,
+               extra_repairs: int = 2, extra_steps: int = 15) -> RunReport:
+        """Resume from a HITL interrupt or user pause without re-running prior steps."""
         if self.baseline is None:
-            raise ValueError("cannot steer before run() has started")
-        instruction = str(instruction or "").strip()
-        if not instruction:
-            raise ValueError("steering message must not be empty")
+            raise ValueError("cannot resume before run() has started")
+        self._pause_requested.clear()
+        self.pending_interrupt = None
+        if not approved:
+            self.log("[human] cancelled at checkpoint")
+            self._save_checkpoint()
+            return RunReport(self.task, self.baseline, sorted(self.ws.changed), list(self.ws.checks[1:]),
+                             "cancelled", "cancelled by user", "Cancelled by human at checkpoint.", self.refused_edits)
         perms = [str(p) for p in (grant_permissions or [])]
         bad = [p for p in perms if p not in VALID_PERMISSIONS]
         if bad:
@@ -156,18 +241,38 @@ class Agent:
         if "expand_diff_budget" in perms:
             self.max_diff_lines += MAX_DIFF_LINES
             self.diff_limit = False
+        self.plan_approved = True
         self.clarification = None
         if perms:
             self.log(f"[permission] granted: {', '.join(perms)}")
-        self.log(f"[human] {instruction}")
-        perm_note = f"\nGranted permissions: {', '.join(perms)}." if perms else ""
-        self.messages.append({"role": "user", "content": f"Human guidance: {instruction}{perm_note}"})
+        note = str(instruction or "").strip()
+        if note:
+            self.log(f"[human] {note}")
+        else:
+            self.log("[human] approved; resuming from checkpoint")
+        perm_note = f" Granted permissions: {', '.join(perms)}." if perms else ""
+        msg = f"Human guidance: {note}{perm_note}" if note else f"Approved by human; continue from checkpoint.{perm_note}"
+        self.messages.append({"role": "user", "content": msg})
         return self._loop(extra_steps)
+
+    def steer(self, instruction: str, *, grant_permissions: list[str] | None = None,
+              extra_repairs: int = 2, extra_steps: int = 15) -> RunReport:
+        """Resume a paused/unverified run with human steering and optional elevated permissions."""
+        instruction = str(instruction or "").strip()
+        if not instruction:
+            raise ValueError("steering message must not be empty")
+        return self.resume(approved=True, instruction=instruction, grant_permissions=grant_permissions,
+                           extra_repairs=extra_repairs, extra_steps=extra_steps)
 
     def _loop(self, steps: int) -> RunReport:
         assert self.baseline is not None
         stopped, final = "step limit", ""
         for _ in range(steps):
+            if self._pause_requested.is_set():
+                self.pending_interrupt = {"kind": "user_pause", "reason": "Paused by user"}
+                stopped, final = "paused by user", "Paused at checkpoint by user."
+                self.log("[pause] paused by user at checkpoint")
+                break
             active_model = self.model if self.plan_submitted else self.planner_model
             blocks = active_model.respond(SYSTEM_PROMPT, self.messages, TOOLS)
             self.messages.append({"role": "assistant", "content": blocks})
@@ -178,6 +283,7 @@ class Agent:
             if not uses:
                 final = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
                 stopped = "model finished"
+                self._save_checkpoint()
                 break
             results = []
             for use in uses:
@@ -187,20 +293,52 @@ class Agent:
                 results.append({"type": "tool_result", "tool_use_id": use.get("id"),
                                 "content": content, "is_error": is_error})
             self.messages.append({"role": "user", "content": results})
+            self._save_checkpoint()
+            if self.pending_interrupt is not None:
+                stopped = "awaiting approval" if self.pending_interrupt["kind"] != "user_pause" else "paused by user"
+                final = self.pending_interrupt["reason"]
+                self.log(f"[pause] {final}")
+                break
+            if self._pause_requested.is_set():
+                self.pending_interrupt = {"kind": "user_pause", "reason": "Paused by user"}
+                stopped, final = "paused by user", "Paused at checkpoint by user."
+                self.log("[pause] paused by user at checkpoint")
+                break
             if self.clarification is not None:
                 stopped, final = "needs clarification", self.clarification
                 self.log(f"[stop] asked the user: {self.clarification}")
                 break
             if self.diff_limit:
-                stopped = "diff limit"
-                self.log(f"[stop] line budget of {self.max_diff_lines} changed lines reached; no further edits")
+                if self.hitl:
+                    self.pending_interrupt = {
+                        "kind": "permission_request",
+                        "permission": "expand_diff_budget",
+                        "reason": f"Line budget of {self.max_diff_lines} changed lines reached; grant expand_diff_budget to continue",
+                    }
+                    stopped, final = "awaiting approval", self.pending_interrupt["reason"]
+                    self.log(f"[pause] {final}")
+                else:
+                    stopped = "diff limit"
+                    self.log(f"[stop] line budget of {self.max_diff_lines} changed lines reached; no further edits")
                 break
             if self.repairs_exhausted:
-                stopped = "repair limit"
-                self.log("[stop] repair limit reached; no further edits")
+                if self.hitl:
+                    self.pending_interrupt = {
+                        "kind": "permission_request",
+                        "permission": "extra_repairs",
+                        "reason": f"Repair limit of {self.max_repairs} reached; grant extra_repairs to continue",
+                    }
+                    stopped, final = "awaiting approval", self.pending_interrupt["reason"]
+                    self.log(f"[pause] {final}")
+                else:
+                    stopped = "repair limit"
+                    self.log("[stop] repair limit reached; no further edits")
                 break
 
-        if self.clarification is not None and not self.edited:
+        self._save_checkpoint()
+        if self.pending_interrupt is not None:
+            status = "paused" if self.pending_interrupt["kind"] == "user_pause" else "awaiting approval"
+        elif self.clarification is not None and not self.edited:
             status = "needs clarification"
         elif stopped in ("step limit", "repair limit"):
             status = "not verified"  # hitting either bound never verifies
@@ -248,12 +386,27 @@ class Agent:
                     threads = [{"title": " ".join(flat.split()[:8]), "goal": flat}]
                 if self.on_plan:
                     self.on_plan(plan, threads)
+                if self.hitl and not self.plan_approved:
+                    self.pending_interrupt = {
+                        "kind": "plan_approval",
+                        "reason": "Approve plan before editing files",
+                        "plan": plan,
+                    }
+                    return "plan recorded; awaiting human approval before editing", False
                 return "plan recorded; editing is now allowed", False
             if name in ("edit_file", "write_file"):
                 if not self.plan_submitted:
                     raise ToolError("call submit_plan before editing")
                 full = self.ws.resolve(args["path"])
-                if os.path.isfile(full) and self.ws.rel(full) not in self.read_paths:
+                rel = self.ws.rel(full)
+                if self.hitl and not self.ws.allow_dirty and rel.casefold() in {p.casefold() for p in self.ws.preexisting_dirty}:
+                    self.pending_interrupt = {
+                        "kind": "permission_request",
+                        "permission": "allow_dirty",
+                        "reason": f"{rel} has uncommitted changes; grant allow_dirty to edit it",
+                    }
+                    return f"paused: requesting allow_dirty permission to edit {rel}", False
+                if os.path.isfile(full) and rel not in self.read_paths:
                     raise ToolError(f"read {args['path']} with read_file before editing or overwriting it")
                 if self.repairs_exhausted:
                     self.refused_edits += 1

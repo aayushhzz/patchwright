@@ -44,6 +44,7 @@
     <input name="check" placeholder="Check command (optional, auto-detected)">
     <textarea class="wide" name="task" rows="2" placeholder="Task, e.g. make divide raise ValueError on zero" required></textarea>
     <input name="model" placeholder="Model (optional)">
+    <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="hitl" value="1"> HITL pause &amp; permission gates</label>
     <button type="submit">Start run</button>
     <div id="form-error" class="wide status-bad"></div>
   </form>
@@ -60,16 +61,24 @@
   <div><button id="compare">Compare selected pair</button> <span id="compare-msg" class="muted"></span></div>
 
   <h2 id="event-board" style="font-size:15px">Event board</h2>
+  <div id="run-actions" style="display:none; margin-bottom:8px;">
+    <button id="pause-btn" type="button">Pause at next checkpoint</button>
+    <span id="pause-msg" class="muted"></span>
+  </div>
   <div id="detail" class="muted">Select a run to see its events.</div>
   <form id="steer-panel" style="display:none; margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px;">
-    <strong class="wide">Human intervention &amp; permissions</strong>
-    <textarea class="wide" id="steer-msg" rows="2" placeholder="Steer the agent, answer its clarification question, or tell it what to fix..." required></textarea>
+    <strong id="steer-title" class="wide">Human intervention &amp; permissions</strong>
+    <div id="steer-reason" class="wide muted"></div>
+    <textarea class="wide" id="steer-msg" rows="2" placeholder="Optional guidance when approving/resuming, or required steering message..."></textarea>
     <div class="wide" style="display:flex; gap:14px; flex-wrap:wrap;">
       <label><input type="checkbox" name="perm" value="extra_repairs" checked> Grant extra repairs (+2)</label>
       <label><input type="checkbox" name="perm" value="allow_dirty"> Allow editing pre-existing dirty files</label>
       <label><input type="checkbox" name="perm" value="expand_diff_budget"> Expand diff budget (+1000 lines)</label>
     </div>
-    <button type="submit">Steer &amp; resume</button>
+    <div class="wide" style="display:flex; gap:8px;">
+      <button type="submit" id="steer-submit">Approve &amp; resume from checkpoint</button>
+      <button type="button" id="cancel-run-btn" style="display:none;">Cancel run</button>
+    </div>
     <div id="steer-error" class="wide status-bad"></div>
   </form>
   <div id="compare-view"></div>
@@ -175,22 +184,57 @@
       feed.appendChild(ev);
     }
     d.appendChild(feed);
+    document.getElementById("run-actions").style.display = r.state === "running" ? "block" : "none";
     const sp = document.getElementById("steer-panel");
-    sp.style.display = (r.needs_intervention && r.state !== "running") ? "grid" : "none";
+    const isPaused = r.state === "paused";
+    sp.dataset.mode = isPaused ? "resume" : "steer";
+    sp.style.display = (isPaused || (r.needs_intervention && r.state !== "running")) ? "grid" : "none";
+    document.getElementById("steer-title").textContent = isPaused
+      ? "HITL Checkpoint Paused — approve, grant permissions, or steer"
+      : "Human intervention & permissions";
+    document.getElementById("steer-reason").textContent = (r.pending_interrupt && r.pending_interrupt.reason) || "";
+    document.getElementById("steer-submit").textContent = isPaused
+      ? "Approve & resume from checkpoint"
+      : "Steer & resume";
+    document.getElementById("cancel-run-btn").style.display = isPaused ? "inline-block" : "none";
+    if (isPaused && r.pending_interrupt && r.pending_interrupt.permission) {
+      const box = sp.querySelector(`input[name="perm"][value="${r.pending_interrupt.permission}"]`);
+      if (box) box.checked = true;
+    }
   }
+
+  document.getElementById("pause-btn").addEventListener("click", async () => {
+    if (!current) return;
+    const res = await fetch(`/api/runs/${encodeURIComponent(current)}/pause`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const data = await res.json();
+    document.getElementById("pause-msg").textContent = res.ok ? "Pause requested (will stop at next step checkpoint)." : (data.error || "Could not pause");
+  });
+
+  document.getElementById("cancel-run-btn").addEventListener("click", async () => {
+    if (!current) return;
+    const res = await fetch(`/api/runs/${encodeURIComponent(current)}/resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approved: false }),
+    });
+    if (res.ok) { showRun(current); loadRuns(); }
+  });
 
   document.getElementById("steer-panel").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!current) return;
+    const mode = e.target.dataset.mode || "steer";
     const msg = document.getElementById("steer-msg").value.trim();
     const perms = Array.from(e.target.querySelectorAll('input[name="perm"]:checked')).map(x => x.value);
-    const res = await fetch(`/api/runs/${encodeURIComponent(current)}/steer`, {
+    const endpoint = mode === "resume" ? "resume" : "steer";
+    const body = mode === "resume" ? { approved: true, message: msg, permissions: perms } : { message: msg, permissions: perms };
+    const res = await fetch(`/api/runs/${encodeURIComponent(current)}/${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: msg, permissions: perms }),
+      body: JSON.stringify(body),
     });
     const data = await res.json();
-    document.getElementById("steer-error").textContent = res.ok ? "" : (data.error || "Could not steer run");
+    document.getElementById("steer-error").textContent = res.ok ? "" : (data.error || "Could not resume run");
     if (res.ok) {
       document.getElementById("steer-msg").value = "";
       showRun(current);
@@ -202,6 +246,7 @@
     e.preventDefault();
     const form = new FormData(e.target);
     const payload = Object.fromEntries(form.entries());
+    payload.hitl = e.target.querySelector('input[name="hitl"]').checked;
     const res = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const data = await res.json();
     document.getElementById("form-error").textContent = res.ok ? "" : (data.error || "Could not start the run");

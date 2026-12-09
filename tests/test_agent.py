@@ -327,6 +327,40 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(second.status, "verified")
         self.assertEqual(second.files_changed, ["notes.txt"])
 
+    def test_hitl_checkpoint_pause_and_resume_from_snapshot(self):
+        root = make_repo()
+        check = [PY, "-c", "import sys; sys.exit(0 if open('notes.txt').read().strip() == 'done' else 1)"]
+        saved = []
+        ws1 = Workspace(root, check, preexisting_dirty={"notes.txt"})
+        m1 = ScriptedModel([
+            call("read_file", "r1", path="notes.txt"),
+            call("submit_plan", "p1", plan="update notes to done"),
+        ])
+        agent1 = Agent(ws1, m1, log=lambda *_: None, hitl=True, on_checkpoint=lambda s: saved.append(s))
+        r1 = agent1.run("update notes")
+        # 1) Paused on plan approval before any edit
+        self.assertEqual(r1.status, "awaiting approval")
+        self.assertEqual(agent1.pending_interrupt["kind"], "plan_approval")
+        self.assertTrue(saved)
+
+        # 2) Restore from disk-compatible snapshot into a brand-new Agent without re-running prior steps
+        ws2 = Workspace(root, check, preexisting_dirty={"notes.txt"})
+        m2 = ScriptedModel([
+            call("edit_file", "e1", path="notes.txt", old="original", new="done"),  # triggers allow_dirty interrupt!
+            call("edit_file", "e2", path="notes.txt", old="original", new="done"),  # runs after allow_dirty granted
+            call("run_check", "c1"),
+            text("Completed after HITL approvals."),
+        ])
+        agent2 = Agent.from_checkpoint(ws2, m2, saved[-1], log=lambda *_: None, on_checkpoint=lambda s: saved.append(s))
+        r2 = agent2.resume(approved=True)
+        self.assertEqual(r2.status, "awaiting approval")
+        self.assertEqual(agent2.pending_interrupt["permission"], "allow_dirty")
+
+        # 3) Grant allow_dirty and resume from exact checkpoint -> verified!
+        r3 = agent2.resume(approved=True, grant_permissions=["allow_dirty"])
+        self.assertEqual(r3.status, "verified")
+        self.assertEqual(r3.files_changed, ["notes.txt"])
+
     def test_different_feature_task_is_verified_without_starter_app(self):
         # R16: the agent must not depend on the divide example; a different feature in other files works too.
         root = make_repo()

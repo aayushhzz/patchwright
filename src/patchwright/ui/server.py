@@ -55,23 +55,36 @@ def _handler(manager: RunManager):
                 try:
                     run_id = manager.start(
                         body["repo"], body["task"], body.get("check") or None, model=body.get("model", ""),
-                        max_steps=int(body.get("max_steps", 30)), max_repairs=int(body.get("max_repairs", 2)))
+                        max_steps=int(body.get("max_steps", 30)), max_repairs=int(body.get("max_repairs", 2)),
+                        hitl=bool(body.get("hitl", False)))
                 except RepoBusy as e:
                     return self._json(409, {"error": str(e)})
                 except (KeyError, ValueError, TypeError, RuntimeError) as e:
                     return self._json(400, {"error": str(e)})
                 return self._json(201, {"id": run_id})
             parts = path.strip("/").split("/")
-            if len(parts) == 4 and parts[0] == "api" and parts[1] == "runs" and parts[3] == "steer":
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "runs":
+                run_id, action = parts[2], parts[3]
                 try:
-                    out = manager.steer(parts[2], body.get("message", ""), body.get("permissions") or [])
+                    if action == "pause":
+                        return self._json(202, manager.pause(run_id))
+                    if action == "resume":
+                        return self._json(202, manager.resume(
+                            run_id,
+                            approved=bool(body.get("approved", True)),
+                            message=body.get("message", ""),
+                            permissions=body.get("permissions") or [],
+                        ))
+                    if action == "steer":
+                        return self._json(202, manager.steer(
+                            run_id, body.get("message", ""), body.get("permissions") or []
+                        ))
                 except KeyError:
                     return self._json(404, {"error": "no such run"})
                 except RepoBusy as e:
                     return self._json(409, {"error": str(e)})
                 except (ValueError, TypeError) as e:
                     return self._json(400, {"error": str(e)})
-                return self._json(202, out)
             self._json(404, {"error": "not found"})
 
         def log_message(self, fmt, *args):  # keep the terminal quiet
