@@ -114,7 +114,7 @@ Each criterion is testable. "Covered" means a test exists; "gap" means no test o
 | R3 | Plan before editing (§3B) | Edit tools refused before `submit_plan` succeeds | Covered (README/ARCHITECTURE say so) |
 | R4 | Ambiguity handling (§3B) | If the task is ambiguous, the plan states the assumption or the run stops with a clarification question in the report | Covered: `ask_clarification` ends the run with status "needs clarification" and no edits (test_ambiguous_task_stops_with_a_clarification_question) |
 | R5 | Tools for read, search, edit/write, run check (§3C, §4) | All seven tools in §5 exist and return captured results | Covered |
-| R6 | Focused change (§3C) | Edits touch only files relevant to the task; no unrelated edits | Gap: not enforced; only reviewed by the human |
+| R6 | Focused change (§3C) | Edits touch only files relevant to the task; no unrelated edits | Partly covered: a run stops when its changed lines (added plus removed) would exceed 1000 (`MAX_DIFF_LINES`; tests `test_run_stops_when_the_line_budget_would_be_exceeded`, `test_many_small_files_are_allowed_within_the_line_budget`). Relevance of each file is still only reviewed by a human; no file-count limit by design |
 | R7 | Readable execution log (§3C) | `--log` writes each action, tool result and check output | SPEC-001 |
 | R8 | Run checks after a change (§3D) | `run_check` runs after the final edit before reporting "verified" | Covered |
 | R9 | Pre-existing vs introduced failures (§3D) | Report labels each failure as pre-existing or introduced, using a baseline run | SPEC-002 |

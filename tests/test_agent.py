@@ -39,6 +39,33 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.files_changed, [])
         self.assertIn("utils.py or strings.py", report.final_text)
 
+    def test_many_small_files_are_allowed_within_the_line_budget(self):
+        # R6: no file-count limit; the budget is total changed lines per run (default 1000).
+        root = make_repo()
+        body = "".join(f"line {i}\n" for i in range(300))
+        turns = [call("submit_plan", "p", plan="Add three generated files.")]
+        for i in range(3):
+            turns.append(call("write_file", f"w{i}", path=f"gen{i}.txt", content=body))
+        turns += [call("run_check", "c"), text("Added three files.")]
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), ScriptedModel(turns), log=lambda *_: None).run("add files")
+        self.assertEqual(report.stopped, "model finished")
+        self.assertEqual(len(report.files_changed), 3)
+        self.assertEqual(report.status, "verified")
+
+    def test_run_stops_when_the_line_budget_would_be_exceeded(self):
+        # R6: an edit that would push the run past 1000 changed lines is not applied; the run stops.
+        root = make_repo()
+        big = "".join(f"line {i}\n" for i in range(1100))
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Write a big file."),
+            call("write_file", "w", path="big.txt", content=big),
+            text("never reached"),
+        ])
+        report = Agent(Workspace(root, [PY, "-c", "pass"]), model, log=lambda *_: None).run("big change")
+        self.assertEqual(report.stopped, "diff limit")
+        self.assertFalse(os.path.exists(os.path.join(root, "big.txt")))
+        self.assertEqual(report.files_changed, [])
+
     def test_repair_limit_stops_the_loop(self):
         root = make_repo()
         fail = [PY, "-c", "raise SystemExit(1)"]

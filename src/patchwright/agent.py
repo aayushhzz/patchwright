@@ -1,10 +1,14 @@
 """The tool-calling loop: plan, edit, check, repair (bounded), then report from captured results."""
 from __future__ import annotations
 
+import difflib
 import json
+import os
 from dataclasses import dataclass
 
 from .workspace import CheckResult, ToolError, Workspace
+
+MAX_DIFF_LINES = 1000  # total lines added plus removed in one run; the run stops past this
 
 SYSTEM_PROMPT = """You are Patchwright, a coding agent working inside one Git repository.
 Workflow: 1) inspect with list_files, search and read_file; 2) call submit_plan before any edit;
@@ -60,12 +64,26 @@ def _indent(text: str, limit: int = 1500) -> str:
     return "\n".join("    " + line for line in text.splitlines()) or "    (empty)"
 
 
+def _changed_lines(old: str, new: str) -> int:
+    """Lines removed plus lines added between two texts (a line-level diff size)."""
+    changed = 0
+    matcher = difflib.SequenceMatcher(None, old.splitlines(), new.splitlines(), autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            changed += (i2 - i1) + (j2 - j1)
+    return changed
+
+
 class Agent:
-    def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print):
+    def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print,
+                 max_diff_lines: int = MAX_DIFF_LINES):
         self.ws = workspace
         self.model = model
         self.max_steps = max_steps
         self.max_repairs = max_repairs
+        self.max_diff_lines = max_diff_lines
+        self.diff_lines = 0  # lines added plus removed so far in this run
+        self.diff_limit = False
         self.log = log
         self.plan_submitted = False
         self.edited = False
@@ -111,6 +129,10 @@ class Agent:
                 stopped, final = "needs clarification", self.clarification
                 self.log(f"[stop] asked the user: {self.clarification}")
                 break
+            if self.diff_limit:
+                stopped = "diff limit"
+                self.log(f"[stop] line budget of {self.max_diff_lines} changed lines reached; no further edits")
+                break
             if self.repairs_exhausted:
                 stopped = "repair limit"
                 self.log("[stop] repair limit reached; no further edits")
@@ -125,6 +147,16 @@ class Agent:
         # ws.checks[0] is the baseline, which the report shows separately
         return RunReport(task, baseline, sorted(self.ws.changed), list(self.ws.checks[1:]),
                          status, stopped, final, self.refused_edits)
+
+    def _preview(self, name: str, args: dict) -> tuple[str, str]:
+        """Old and new text an edit would produce, without writing. Invalid edits return (old, old)."""
+        full = self.ws.resolve(args["path"])
+        old = open(full, encoding="utf-8").read() if os.path.isfile(full) else ""
+        if name == "write_file":
+            return old, args["content"]
+        if old.count(args["old"]) != 1:
+            return old, old  # the workspace reports the exact reason when it applies the edit
+        return old, old.replace(args["old"], args["new"], 1)
 
     def _dispatch(self, name: str, args: dict) -> tuple[str, bool]:
         try:
@@ -146,10 +178,15 @@ class Agent:
                 if self.repairs_exhausted:
                     self.refused_edits += 1
                     raise ToolError("repair limit reached; no more edits")
+                delta = _changed_lines(*self._preview(name, args))
+                if self.diff_lines + delta > self.max_diff_lines:
+                    self.diff_limit = True
+                    return "line budget reached for this run; this edit was not applied and the run stops", False
                 if name == "edit_file":
                     out = self.ws.edit_file(args["path"], args["old"], args["new"])
                 else:
                     out = self.ws.write_file(args["path"], args["content"])
+                self.diff_lines += delta
                 self.edited = True
                 self.check_current = False
                 return out, False
