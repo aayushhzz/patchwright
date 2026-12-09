@@ -101,6 +101,8 @@ class Agent:
     def run(self, task: str) -> RunReport:
         baseline = self.ws.run_check()
         self.log(f"[baseline] `{baseline.command}` -> exit {baseline.exit_code}")
+        if baseline.output.strip():
+            self.log(baseline.output.rstrip())
         messages = [{"role": "user", "content": (
             f"Task: {task}\nRepository: {self.ws.root}\n"
             f"Baseline check before any edit: exit {baseline.exit_code} "

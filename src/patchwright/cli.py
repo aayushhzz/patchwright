@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None, model=None) -> int:
 
         model = make_model(args.model)  # Anthropic when ANTHROPIC_API_KEY is set, else local Ollama
 
+    if args.log:
+        os.makedirs(os.path.dirname(os.path.abspath(args.log)), exist_ok=True)
     log_file = open(args.log, "w", encoding="utf-8") if args.log else None
 
     def log(msg: str) -> None:

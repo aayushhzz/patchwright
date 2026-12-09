@@ -25,6 +25,18 @@ class CliTests(unittest.TestCase):
         self.assertIn("Nothing to change.", text)
         self.assertIn("## Patchwright run", text)
 
+    def test_log_creates_parent_dirs_and_records_baseline_output(self):
+        # SPEC-011 (R7): --log creates missing parent dirs and the baseline check output is logged.
+        root = make_repo()
+        log = os.path.join(tempfile.mkdtemp(), "nested", "deeper", "run.log")
+        check = f"{PY} -c \"print('BASELINE-OUTPUT-MARK')\""
+        model = ScriptedModel([[{"type": "text", "text": "Nothing to change."}]])
+        code = main([root, "say nothing", "--check", check, "--log", log], model=model)
+        self.assertEqual(code, 1)
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("BASELINE-OUTPUT-MARK", text)
+
     def test_report_labels_failures(self):
         out = render(RunReport("t", CheckResult("c", 1, ""), [], [CheckResult("c", 1, "")],
                                "not verified", "repair limit", "", 0))
