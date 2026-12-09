@@ -34,12 +34,15 @@
   .state-finished { color: var(--muted); }
   .state-error { color: var(--bad); border-color: var(--bad); }
   .state-paused { color: #b54708; border-color: #b54708; }
-  #events { display: grid; gap: 8px; margin-top: 10px; }
-  .ev { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 6px; padding: 6px 10px; background: rgba(127,127,127,.04); }
-  .ev-head { display: flex; gap: 8px; align-items: baseline; font-family: ui-monospace, monospace; font-size: 13px; word-break: break-word; }
+  #events { display: grid; gap: 8px; margin-top: 10px; min-width: 0; }
+  .ev { border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 6px; padding: 6px 10px; background: rgba(127,127,127,.04); min-width: 0; max-width: 100%; overflow: hidden; }
+  .ev-head { display: flex; gap: 8px; align-items: baseline; font-family: ui-monospace, monospace; font-size: 13px; min-width: 0; width: 100%; overflow: hidden; }
   .ev summary.ev-head { cursor: pointer; list-style: none; }
   .ev summary.ev-head::-webkit-details-marker { display: none; }
   .ev-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  #compare-view { overflow-x: auto; }
+  #compare-view table { table-layout: fixed; width: 100%; }
+  #compare-view td, #compare-view th { overflow-wrap: anywhere; }
   .ev-caret { color: var(--muted); font-size: 11px; flex-shrink: 0; }
   details.ev[open] .ev-caret { transform: rotate(90deg); display: inline-block; }
   .ev-tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; background: rgba(127,127,127,.14); flex-shrink: 0; }
@@ -136,8 +139,13 @@
     body.textContent = "";
     for (const r of runs) {
       const tr = document.createElement("tr");
-      tr.appendChild(cell(r.id.slice(0, 15)));
-      tr.appendChild(cell(r.root));
+      const startedCell = cell(r.id.slice(9, 15).replace(/(\d{2})(\d{2})(\d{2})/, "$1:$2:$3") || r.id.slice(0, 15));
+      startedCell.title = r.id;
+      tr.appendChild(startedCell);
+      const repoName = String(r.root || "").replace(/\/+$/, "").split("/").pop() || r.root;
+      const repoCell = cell(repoName);
+      repoCell.title = r.root;
+      tr.appendChild(repoCell);
       tr.appendChild(cell(r.task));
       const statePill = document.createElement("span");
       statePill.className = "state-pill state-" + r.state;
