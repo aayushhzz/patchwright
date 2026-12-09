@@ -1,6 +1,14 @@
+import contextlib
+import io
+import os
+import sys
 import unittest
+import urllib.error
+from unittest import mock
 
+from helpers import make_repo
 from patchwright.agent import TOOLS
+from patchwright.cli import main
 from patchwright.model import OllamaModel, make_model
 
 
@@ -74,6 +82,44 @@ class ModelSelectionTests(unittest.TestCase):
             self.skipTest("anthropic package not installed")
         model = make_model("claude-sonnet-5-5", env={"ANTHROPIC_API_KEY": "x"})
         self.assertIsInstance(model, AnthropicModel)
+
+
+class OllamaTests(unittest.TestCase):
+    """No ANTHROPIC_API_KEY: the CLI uses Ollama, and an Ollama failure exits 2 without a traceback."""
+
+    def run_cli(self, urlopen_mock):
+        root = make_repo()
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("urllib.request.urlopen", urlopen_mock), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([root, "say nothing", "--check", f"{sys.executable} -c pass"])
+        return code, out.getvalue() + err.getvalue()
+
+    def assert_clean_failure(self, code, text):
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", text)
+        self.assertIn("Ollama", text)
+
+    def test_unreachable_ollama_fails_cleanly_with_exit_2(self):
+        refused = urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+        code, text = self.run_cli(mock.Mock(side_effect=refused))
+        self.assert_clean_failure(code, text)
+        self.assertIn("not reachable", text)
+
+    def test_missing_model_fails_cleanly_with_exit_2(self):
+        body = io.BytesIO(b'{"error":"model \\"nope\\" not found"}')
+        missing = urllib.error.HTTPError("http://127.0.0.1:11434/api/chat", 404, "Not Found", {}, body)
+        code, text = self.run_cli(mock.Mock(side_effect=missing))
+        self.assert_clean_failure(code, text)
+        self.assertIn("not found", text)
+
+    def test_non_json_ollama_reply_fails_cleanly_with_exit_2(self):
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = b"<html>proxy error</html>"
+        code, text = self.run_cli(mock.Mock(return_value=resp))
+        self.assert_clean_failure(code, text)
+        self.assertIn("not JSON", text)
 
 
 if __name__ == "__main__":
