@@ -8,13 +8,13 @@ a fixed bound, and reports what happened using only captured command output.
 - Python 3.10+ and Git (the target repository must be a Git repository).
 - For live runs: an Anthropic API key in `ANTHROPIC_API_KEY` and the `anthropic` package.
 
-## Setup
+## Setup (All-in-One)
+Run the single setup script from the repository root — it installs any missing prerequisites (Homebrew/apt/dnf, `curl`, `git`, Python 3.10+), sets up `.venv`, installs dependencies, initializes `examples/starter-app`, installs/starts local Ollama with both planner (`qwen3:8b`) and coder (`qwen2.5-coder`) models (unless `ANTHROPIC_API_KEY` is set), runs verification tests, and starts the local Swarm UI server on `http://127.0.0.1:8765` (with automatic port fallback):
 ```bash
-cd patchwright
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[live]"
-export ANTHROPIC_API_KEY=...   # never commit this
+bash setup.sh
 ```
+Useful flags: `bash setup.sh --setup-only` (skip starting UI), `bash setup.sh --offline --setup-only` (no network), or `bash setup.sh --repo https://github.com/aayushhzz/patchwright.git` (on a brand-new machine).
+
 Offline tests need no key and no packages: `PYTHONPATH=src:tests python3 -m unittest discover -s tests -q`.
 
 ## Configuration
@@ -47,7 +47,7 @@ can still make a wrong fix that passes the tests. Review the diff before you com
 - Redacted coding agent chat transcript: [docs/agent-transcript.md](docs/agent-transcript.md)
 - Live sample execution log: [docs/sample-execution.log](docs/sample-execution.log)
 - Separate starter-repo patch: [docs/starter-app-divide.patch](docs/starter-app-divide.patch)
-- From-scratch local setup & launcher: `bash scripts/setup.sh`
+- From-scratch local setup & server launcher: [setup.sh](setup.sh) (`bash setup.sh`)
 
 ## Harness & Checks
 Run `bash harness/checks.sh` for the unit test and compile gates. See `AGENTS.md` and `harness/contract.md`.
