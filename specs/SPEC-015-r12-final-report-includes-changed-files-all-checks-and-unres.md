@@ -1,6 +1,6 @@
 # SPEC-015: R12 final report includes changed files all checks and unresolved issues
 
-status: open
+status: done
 source: Assignment 3.E: report files changed, commands run with pass/fail, and limitations/unresolved issues
 test: tests/test_cli.py::CliTests.test_report_contains_required_sections
 run: PYTHONPATH=src:tests python3 -m unittest test_cli.CliTests.test_report_contains_required_sections
