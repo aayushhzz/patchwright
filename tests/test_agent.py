@@ -4,6 +4,7 @@ import unittest
 
 from helpers import STARTER, git, make_repo
 from patchwright.agent import Agent
+from patchwright.cli import main
 from patchwright.model import ScriptedModel
 from patchwright.workspace import Workspace
 
@@ -150,6 +151,7 @@ class AgentTests(unittest.TestCase):
             call("submit_plan", "p", plan="try a change"),
             call("write_file", "w1", path="a.txt", content="1"),
             call("run_check", "c1"),
+            call("read_file", "r2", path="a.txt"),
             call("write_file", "w2", path="a.txt", content="2"),
             call("run_check", "c2"),
             text("never reached"),
@@ -159,6 +161,47 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.stopped, "repair limit")
         self.assertEqual(report.status, "not verified")
         self.assertEqual(len(report.checks), 2)
+
+    def test_bounds_stop_loop_and_validate_limits(self):
+        # SPEC-014: max_repairs counts failed check cycles after an edit (duplicate run_checks do not add up),
+        # max_steps caps turns, hitting either bound reports "not verified", and invalid limits exit 2.
+        fail = [PY, "-c", "raise SystemExit(1)"]
+        # Two failing run_checks with no edit between them are one repair cycle, so max_repairs=1 must not stop.
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="try a change"),
+            call("write_file", "w1", path="a.txt", content="1"),
+            call("run_check", "c1"),
+            call("run_check", "c2"),
+            text("gave up"),
+        ])
+        report = Agent(Workspace(make_repo(), fail), model, max_repairs=1, log=lambda *_: None).run("change")
+        self.assertEqual(report.stopped, "model finished")
+        self.assertEqual(report.status, "not verified")
+        self.assertEqual(len(report.checks), 2)
+        # Each new edit followed by a failing check is a new repair cycle, so max_repairs=1 stops on the second.
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="try a change"),
+            call("write_file", "w1", path="a.txt", content="1"),
+            call("run_check", "c1"),
+            call("read_file", "r2", path="a.txt"),
+            call("write_file", "w2", path="a.txt", content="2"),
+            call("run_check", "c2"),
+            call("run_check", "c3"),
+            text("never reached"),
+        ])
+        report = Agent(Workspace(make_repo(), fail), model, max_repairs=1, log=lambda *_: None).run("change")
+        self.assertEqual(report.stopped, "repair limit")
+        self.assertEqual(report.status, "not verified")
+        self.assertEqual(len(report.checks), 2)
+        # max_steps caps the number of model turns; hitting it reports not verified, even with no edits.
+        model = ScriptedModel([call("list_files", str(i), pattern="*") for i in range(5)] + [text("never reached")])
+        report = Agent(Workspace(make_repo(), fail), model, max_steps=2, log=lambda *_: None).run("look around")
+        self.assertEqual(report.stopped, "step limit")
+        self.assertEqual(report.status, "not verified")
+        # Invalid limits exit 2 before any work starts.
+        root = make_repo()
+        self.assertEqual(main([root, "t", "--check", f"{PY} -c pass", "--max-steps", "0"], model=ScriptedModel([])), 2)
+        self.assertEqual(main([root, "t", "--check", f"{PY} -c pass", "--max-repairs", "-1"], model=ScriptedModel([])), 2)
 
     def test_edit_after_passing_check_invalidates_verified(self):
         # SPEC-012: an edit after a passing run_check clears verification until a new run_check exits 0.

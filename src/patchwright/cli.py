@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None, model=None) -> int:
     parser.add_argument("--max-repairs", type=int, default=2)
     parser.add_argument("--log", help="also write the execution log to this file")
     args = parser.parse_args(argv)
+    if args.max_steps < 1 or args.max_repairs < 0:
+        print("patchwright: --max-steps must be at least 1 and --max-repairs at least 0", file=sys.stderr)
+        return 2
 
     root = os.path.realpath(args.repo)
     if not os.path.isdir(root):
