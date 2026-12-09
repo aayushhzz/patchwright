@@ -52,6 +52,9 @@ def render(report: RunReport) -> str:
             return "PASS"
         if report.baseline.passed:
             return "FAIL, introduced by this run"
+        base = report.baseline
+        if res.exit_code != base.exit_code or res.output != base.output:
+            return "FAIL, changed from failing baseline: introduced or changed by this run"
         return "FAIL, pre-existing: baseline also failed"
 
     lines = [
