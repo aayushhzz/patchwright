@@ -87,6 +87,20 @@ class CliTests(unittest.TestCase):
                                "not verified", "step limit", "", 0))
         self.assertIn("introduced by this run", out)
 
+    def test_failure_label_detects_new_failure_over_failing_baseline(self):
+        # SPEC-013 (R9): with a failing baseline, a changed exit code or output is not labeled pre-existing.
+        def report(post):
+            return RunReport("t", CheckResult("c", 1, "boom"), ["a.py"], [post],
+                             "not verified", "repair limit", "", 0)
+        same = render(report(CheckResult("c", 1, "boom")))
+        self.assertIn("pre-existing", same)
+        new_exit = render(report(CheckResult("c", 2, "boom")))
+        self.assertNotIn("pre-existing", new_exit)
+        self.assertIn("introduced or changed by this run", new_exit)
+        new_output = render(report(CheckResult("c", 1, "boom\nnew TypeError")))
+        self.assertNotIn("pre-existing", new_output)
+        self.assertIn("introduced or changed by this run", new_output)
+
     def test_ambiguous_task_exits_nonzero_and_logs_question(self):
         # R4: ask_clarification stops the run before any edit, reports the question, and exits non-zero.
         root = make_repo()
