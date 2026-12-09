@@ -213,5 +213,5 @@ class Agent:
                     self.failed_after_edit += 1
                 return f"exit {res.exit_code} ({'PASS' if res.passed else 'FAIL'})\n{res.output}", False
             raise ToolError(f"unknown tool: {name}")
-        except (ToolError, KeyError, TypeError, OSError) as e:
+        except (ToolError, KeyError, TypeError, OSError, UnicodeError) as e:
             return f"ERROR: {e}", True
