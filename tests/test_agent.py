@@ -123,6 +123,7 @@ class AgentTests(unittest.TestCase):
             call("edit_file", "e1", path="starter_app/calc.py", old="def divide(a, b):\n    return a / b",
                  new="def divide(a, b):\n    if b == 0:\n        raise ValueError(\"cannot divide by zero\")\n"
                      "    return a / b"),
+            call("read_file", "r2", path="tests/test_calc.py"),
             call("edit_file", "e2", path="tests/test_calc.py", old='if __name__ == "__main__":',
                  new="class DivideZeroTests(unittest.TestCase):\n    def test_divide_by_zero_raises(self):\n"
                      "        with self.assertRaises(ValueError):\n            divide(1, 0)\n\n\n"
