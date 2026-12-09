@@ -1,6 +1,6 @@
 # SPEC-019: R16 end-to-end generalization on a second starter-app task
 
-status: open
+status: done
 source: Assignment 2: runs on starter repo without hard-coding the divide example
 test: tests/test_agent.py::AgentTests.test_end_to_end_second_task_average_empty
 run: PYTHONPATH=src:tests python3 -m unittest test_agent.AgentTests.test_end_to_end_second_task_average_empty
