@@ -28,6 +28,26 @@ patchwright examples/starter-app "divide must handle a zero denominator; raise V
 ```
 Exit code 0 means verified (last check after the final edit passed). Any other result exits 1.
 
+## Demo & Screenshots
+
+### Running Test Video (Live Local Ollama Run)
+Full end-to-end run on `examples/starter-app` via the local Swarm UI (`qwen3:8b`, sped up ~3x):
+
+![Patchwright live run demo](docs/media/demo-run.gif)
+
+Full HD video: [docs/media/demo-run.mp4](docs/media/demo-run.mp4)
+
+### Web UI Screenshots
+
+**1. Launch & Task Setup (`http://127.0.0.1:8765`)**
+![Patchwright Swarm UI home](docs/media/ui-home.png)
+
+**2. Live Execution (Baseline Check & Repo Inspection)**
+![Patchwright Swarm UI running](docs/media/ui-running.png)
+
+**3. Verified Run (Swarm Plan Threads, Code Edit, Passing Tests & Summary)**
+![Patchwright Swarm UI verified](docs/media/ui-verified.png)
+
 ## Testing
 `PYTHONPATH=src:tests python3 -m unittest discover -s tests -q`. The end-to-end test clones
 `examples/starter-app` (a separate Git repository, kept out of this repo) into a temp folder.

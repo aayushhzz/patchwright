@@ -29,6 +29,8 @@ def _handler(manager: RunManager):
             if url.path == "/":
                 with open(PAGE, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if url.path == "/favicon.ico":
+                return self._send(204, b"", "image/x-icon")
             if url.path == "/api/models":
                 from ..model import installed_ollama_models
 
