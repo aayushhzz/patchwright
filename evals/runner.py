@@ -479,6 +479,12 @@ def cmd_e2e(args: argparse.Namespace) -> int:
         print(f"ERROR: {STARTER} not found.", file=sys.stderr)
         return 2
     tasks = json.loads((EVALS_DIR / "e2e_tasks.json").read_text(encoding="utf-8"))
+    if getattr(args, "task", None):
+        want = set(args.task)
+        tasks = [t for t in tasks if t["id"] in want]
+        if not tasks:
+            print(f"No E2E task matching {sorted(want)}", file=sys.stderr)
+            return 2
     mode = "LIVE" if args.live else "OFFLINE (ScriptedModel)"
     print(f"=== E2E EVALUATION ({mode}, {len(tasks)} tasks) ===")
     results = []
@@ -525,6 +531,7 @@ def main() -> int:
     e2 = sub.add_parser("e2e", help="Run isolated starter-app end-to-end evaluations")
     e2.add_argument("--live", action="store_true", help="Use real LLM backend (Anthropic or Ollama) instead of ScriptedModel")
     e2.add_argument("--model", help="Optional model override for --live runs")
+    e2.add_argument("--task", action="append", help="Run specific E2E task id(s)")
 
     sub.add_parser("all", help="Run done specs + eval cases + offline e2e")
 
