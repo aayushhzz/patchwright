@@ -1,6 +1,6 @@
 # SPEC-010: R6 enforce focused edits via read-before-edit and line budget
 
-status: open
+status: done
 source: Assignment 3.C: make focused, minimal edits relevant to the task
 test: tests/test_agent.py::AgentTests.test_focused_edit_guards
 run: PYTHONPATH=src:tests python3 -m unittest test_agent.AgentTests.test_focused_edit_guards
