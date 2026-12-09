@@ -70,6 +70,40 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(report.files_changed, ["starter_app/calc.py", "tests/test_calc.py"])
         self.assertTrue(report.checks[-1].passed)
 
+    def test_different_feature_task_is_verified_without_starter_app(self):
+        # R16: the agent must not depend on the divide example; a different feature in other files works too.
+        root = make_repo()
+        with open(os.path.join(root, "text_utils.py"), "w") as f:
+            f.write("def title_case(s):\n    return s.title()\n")
+        os.mkdir(os.path.join(root, "tests"))
+        with open(os.path.join(root, "tests", "test_text_utils.py"), "w") as f:
+            f.write("import unittest\n\nfrom text_utils import title_case\n\n\n"
+                    "class TitleCaseTests(unittest.TestCase):\n"
+                    "    def test_title_case(self):\n"
+                    "        self.assertEqual(title_case('hello world'), 'Hello World')\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "add text utils")
+        check = [PY, "-m", "unittest", "discover", "-s", "tests", "-q"]
+        model = ScriptedModel([
+            call("submit_plan", "p", plan="Add slugify() to text_utils.py and cover it with a test."),
+            call("read_file", "r", path="text_utils.py"),
+            call("edit_file", "e1", path="text_utils.py", old="def title_case(s):\n    return s.title()\n",
+                 new="def title_case(s):\n    return s.title()\n\n\n"
+                     "def slugify(s):\n    return '-'.join(s.lower().split())\n"),
+            call("write_file", "w", path="tests/test_slugify.py",
+                 content="import unittest\n\nfrom text_utils import slugify\n\n\n"
+                         "class SlugifyTests(unittest.TestCase):\n"
+                         "    def test_slugify(self):\n"
+                         "        self.assertEqual(slugify('Hello  Big World'), 'hello-big-world')\n\n\n"
+                         "if __name__ == '__main__':\n    unittest.main()\n"),
+            call("run_check", "c"),
+            text("Added slugify() and a test."),
+        ])
+        report = Agent(Workspace(root, check), model, log=lambda *_: None).run("add a slugify() helper")
+        self.assertEqual(report.status, "verified")
+        self.assertEqual(report.files_changed, ["tests/test_slugify.py", "text_utils.py"])
+        self.assertTrue(report.checks[-1].passed)
+
 
 if __name__ == "__main__":
     unittest.main()
