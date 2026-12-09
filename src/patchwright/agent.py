@@ -26,7 +26,12 @@ TOOLS = [
     {"name": "read_file", "description": "Read a UTF-8 text file by repository-relative path.",
      "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
     {"name": "submit_plan", "description": "Record your plan. Required before edit_file or write_file.",
-     "input_schema": {"type": "object", "properties": {"plan": {"type": "string"}}, "required": ["plan"]}},
+     "input_schema": {"type": "object", "properties": {
+         "plan": {"type": "string"},
+         "threads": {"type": "array", "maxItems": 6, "description": "Optional outcome-grouped threads for the UI overview.",
+                     "items": {"type": "object", "properties": {"title": {"type": "string"}, "goal": {"type": "string"}},
+                               "required": ["title", "goal"]}}},
+      "required": ["plan"]}},
     {"name": "edit_file", "description": "Replace one exact occurrence of 'old' with 'new'. 'old' must match exactly once.",
      "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "old": {"type": "string"},
                                                        "new": {"type": "string"}},
@@ -54,6 +59,18 @@ class RunReport:
     refused_edits: int
 
 
+def _plan_threads(raw):
+    """Return 1-6 valid thread dicts from submit_plan input, or None when absent or malformed."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 6:
+        return None
+    out = []
+    for t in raw:
+        if not isinstance(t, dict) or not str(t.get("title") or "").strip() or not str(t.get("goal") or "").strip():
+            return None
+        out.append({"title": str(t["title"]).strip(), "goal": str(t["goal"]).strip()})
+    return out
+
+
 def _short(value, limit: int = 200) -> str:
     text = json.dumps(value, ensure_ascii=False, default=str)
     return text if len(text) <= limit else text[:limit] + "..."
@@ -76,8 +93,9 @@ def _changed_lines(old: str, new: str) -> int:
 
 class Agent:
     def __init__(self, workspace: Workspace, model, *, max_steps: int = 30, max_repairs: int = 2, log=print,
-                 max_diff_lines: int = MAX_DIFF_LINES):
+                 max_diff_lines: int = MAX_DIFF_LINES, on_plan=None):
         self.ws = workspace
+        self.on_plan = on_plan  # called with (plan, threads) when the plan is submitted
         self.model = model
         self.max_steps = max_steps
         self.max_repairs = max_repairs
@@ -184,6 +202,12 @@ class Agent:
                     raise ToolError("plan must not be empty")
                 self.plan_submitted = True
                 self.log(f"[plan] {' '.join(plan.split())}")
+                threads = _plan_threads(args.get("threads"))
+                if threads is None:  # no valid structured threads: one card holding the plan text
+                    flat = " ".join(plan.split())
+                    threads = [{"title": " ".join(flat.split()[:8]), "goal": flat}]
+                if self.on_plan:
+                    self.on_plan(plan, threads)
                 return "plan recorded; editing is now allowed", False
             if name in ("edit_file", "write_file"):
                 if not self.plan_submitted:

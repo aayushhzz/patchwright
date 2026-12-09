@@ -38,6 +38,13 @@ def talking_model(_name):
     return ScriptedModel([call("submit_plan", "p", plan="Nothing to do."), text("No change needed.")])
 
 
+def threaded_model(_name):
+    threads = [{"title": "Notes outcome", "goal": "notes.txt holds new"},
+               {"title": "Check outcome", "goal": "the check passes"}]
+    return ScriptedModel([call("submit_plan", "p", plan="Change notes.txt to new.", threads=threads),
+                          text("No edit needed for this check.")])
+
+
 class BlockingModel:
     """Waits until released, so a run stays 'running' while the test makes another request."""
 
@@ -93,6 +100,24 @@ class RunManagerTests(unittest.TestCase):
         finally:
             release.set()
         wait_until_done(manager, first)
+
+    def test_threads_come_from_plan_json_not_the_log(self):
+        root = make_repo()
+        manager = RunManager(self.runs_dir, model_factory=threaded_model)
+        run_id = manager.start(root, "make notes say new", [PY, "-c", "pass"])
+        wait_until_done(manager, run_id)
+        with open(os.path.join(self.runs_dir, run_id, "plan.json"), encoding="utf-8") as f:
+            plan = json.load(f)
+        self.assertEqual(plan["goal"]["line"], "make notes say new")
+        self.assertEqual(manager.get(run_id)["threads"], plan["threads"])
+        self.assertEqual([t["title"] for t in plan["threads"]], ["Notes outcome", "Check outcome"])
+
+        # The served threads follow the file, not the captured [plan] log line.
+        plan["threads"] = [{"id": "t1", "title": "From file", "goal": "only in plan.json", "tasks": []}]
+        with open(os.path.join(self.runs_dir, run_id, "plan.json"), "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+        self.assertEqual(manager.get(run_id)["threads"][0]["title"], "From file")
+        self.assertNotIn("only in plan.json", manager.get(run_id)["log"])
 
     def test_compare_returns_both_runs(self):
         root_a, root_b = make_repo(), make_repo()
